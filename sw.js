@@ -9,19 +9,31 @@
  * die einzige Datei, die man weitergeben muss - sw.js liegt daneben auf dem
  * Server und wird beim ersten (Online-)Besuch automatisch nachgeladen.
  *
- * Strategie: reines "Cache, dann Netz, dann Cache merken" für ALLES, was die
- * Seite anfragt - die eigene HTML-Datei genauso wie die externen Bausteine
- * (Tesseract, ppu-paddle-ocr, onnxruntime-web, die PaddleOCR-Modelldateien,
- * scanic). Keine feste Liste vorab zu cachender URLs nötig: was beim ersten
- * Einsatz einmal erfolgreich geladen wurde, bleibt für jeden weiteren Aufruf
- * offline verfügbar - genau die Anforderung "nach dem ersten Einsatz auch
- * ohne Internet nutzbar".
+ * Strategie ist bewusst zweigeteilt (live auf GitHub Pages als nötig erkannt,
+ * nachdem ein reines Cache-first ein frisch gepushtes Update tagelang
+ * verschluckt hätte):
+ *
+ *  - Eigene Dateien (index.html, sw.js selbst wird vom Browser separat
+ *    geprüft): Netz zuerst. Ist online, kommt jedes Update sofort an, sobald
+ *    es online geht - kein "der Cache blockiert die eigene neue Version".
+ *    Nur wenn das Netz nicht erreichbar ist, springt der zuletzt bekannte
+ *    Stand aus dem Cache ein - das liefert die geforderte Offline-Fähigkeit.
+ *  - Externe Bausteine (Tesseract, ppu-paddle-ocr, onnxruntime-web, die
+ *    PaddleOCR-Modelldateien, scanic): Cache zuerst. Ihre URLs sind fest auf
+ *    eine Version gepinnt (z. B. "@6.4.1") und ändern unter derselben Adresse
+ *    nie ihren Inhalt - hier lohnt sich schnelles, echtes Offline-Caching
+ *    ohne jedes Mal erneut nachzufragen.
+ *
+ * Keine feste Liste vorab zu cachender URLs nötig: was beim ersten Einsatz
+ * einmal erfolgreich geladen wurde, bleibt für jeden weiteren Aufruf offline
+ * verfügbar.
  */
 
-// Version erhöhen, wenn sich index.html oder die eingebundenen Bibliotheksversionen
+// Version erhöhen, wenn sich die eingebundenen externen Bibliotheksversionen
 // ändern - das legt automatisch einen frischen Cache an, der alte wird beim
-// Aktivieren aufgeräumt.
-const CACHE_NAME = "bonsplit-cache-v1";
+// Aktivieren aufgeräumt. Für index.html selbst ist das dank Netz-zuerst nicht
+// mehr nötig, für den alten (bereits ausgelieferten) v1-Cache aber schon.
+const CACHE_NAME = "bonsplit-cache-v2";
 
 self.addEventListener("install", function (event) {
   self.skipWaiting();
@@ -45,24 +57,44 @@ self.addEventListener("fetch", function (event) {
   const request = event.request;
   if (request.method !== "GET") return;
 
+  const isOwnFile = new URL(request.url).origin === self.location.origin;
+
+  if (isOwnFile) {
+    // Eigene Datei (index.html & Co.): Netz zuerst, damit ein frischer Push
+    // sofort ankommt, sobald online - genau das hat die reine Cache-first-
+    // Variante live auf GitHub Pages verhindert. Nur ohne Netz zählt der
+    // zuletzt gecachte Stand.
+    event.respondWith(
+      fetch(request)
+        .then(function (response) {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); });
+          }
+          return response;
+        })
+        .catch(function () {
+          return caches.match(request);
+        })
+    );
+    return;
+  }
+
+  // Externe Bausteine (OCR-Bibliotheken, Modelldateien): fest auf eine
+  // Version gepinnte URLs, die sich unter derselben Adresse nie ändern -
+  // hier bleibt Cache-first richtig (schnell, zuverlässig offline).
   event.respondWith(
     caches.open(CACHE_NAME).then(function (cache) {
       return cache.match(request).then(function (cached) {
-        const network = fetch(request)
-          .then(function (response) {
-            // Auch "opaque" Antworten (Cross-Origin ohne CORS-Header) lassen sich
-            // cachen und zurückgeben - man kann sie nur nicht inhaltlich prüfen.
-            if (response && (response.ok || response.type === "opaque")) {
-              cache.put(request, response.clone());
-            }
-            return response;
-          })
-          .catch(function () {
-            return cached; // offline: liefere die zwischengespeicherte Version, falls vorhanden
-          });
-        // Bereits Gecachtes sofort ausliefern (schnell, funktioniert offline),
-        // im Hintergrund trotzdem aktualisieren, wenn Netz verfügbar ist.
-        return cached || network;
+        if (cached) return cached;
+        return fetch(request).then(function (response) {
+          // Auch "opaque" Antworten (Cross-Origin ohne CORS-Header) lassen sich
+          // cachen und zurückgeben - man kann sie nur nicht inhaltlich prüfen.
+          if (response && (response.ok || response.type === "opaque")) {
+            cache.put(request, response.clone());
+          }
+          return response;
+        });
       });
     })
   );
