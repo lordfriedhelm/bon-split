@@ -1,0 +1,5 @@
+# Private Testfotos - echte Kassenbons, gehören nicht ins öffentliche Repo.
+fixtures/
+
+# Lokale Tooling-Konfiguration.
+.claude/

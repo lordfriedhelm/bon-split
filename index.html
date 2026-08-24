@@ -1,0 +1,1800 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1F6F63">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bon-Split">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Bon-Split</title>
+<script>
+/*
+ * Manifest und Icon werden zur Laufzeit als Data-URI eingehängt statt als
+ * eigene manifest.json/PNG-Dateien - eine zweite Datei würde "eine einzige
+ * Datei" durchbrechen. Chrome/Android akzeptiert ein per <link> nachträglich
+ * gesetztes Manifest genauso wie eines aus dem HTML-Quelltext.
+ */
+(function setupHomescreenIcon() {
+  var iconSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+    '<rect width="512" height="512" rx="96" fill="#1F6F63"/>' +
+    '<text x="256" y="270" font-size="292" text-anchor="middle" dominant-baseline="middle">🧾</text>' +
+    "</svg>";
+  var iconUri = "data:image/svg+xml," + encodeURIComponent(iconSvg);
+
+  var manifest = {
+    name: "Bon-Split",
+    short_name: "Bon-Split",
+    description: "Kassenbon fotografieren, Positionen prüfen, fair aufteilen.",
+    start_url: ".",
+    scope: ".",
+    display: "standalone",
+    orientation: "portrait",
+    background_color: "#F4F6F4",
+    theme_color: "#1F6F63",
+    icons: [
+      { src: iconUri, sizes: "any", type: "image/svg+xml", purpose: "any" },
+      { src: iconUri, sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+    ],
+  };
+  var manifestUri = "data:application/manifest+json," + encodeURIComponent(JSON.stringify(manifest));
+
+  function addLink(rel, href) {
+    var link = document.createElement("link");
+    link.rel = rel;
+    link.href = href;
+    document.head.appendChild(link);
+  }
+  addLink("manifest", manifestUri);
+  addLink("icon", iconUri);
+  addLink("apple-touch-icon", iconUri);
+})();
+</script>
+<style>
+  :root {
+    --bg: #F4F6F4;
+    --surface: #FFFFFF;
+    --surface-2: #EDF1EE;
+    --text: #1B211D;
+    --muted: #57625B;
+    --border: #D7DEDA;
+    --accent: #1F6F63;
+    --accent-dark: #17554B;
+    --accent-soft: #DEEEEA;
+    --warn: #9C6B23;
+    --warn-soft: #F3E7D2;
+    --danger: #A8452F;
+    --danger-soft: #F3E0DA;
+    --me: #1F6F63;
+    --other: #4C6FA6;
+    --other-soft: #E3E9F3;
+    --shared: #8A5FBF;
+    --shared-soft: #ECE4F5;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  button { font-family: inherit; }
+  h1, h2, h3 { margin: 0 0 0.5rem; }
+  p { margin: 0 0 0.75rem; }
+  .hidden { display: none !important; }
+
+  /* Top bar */
+  header.topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.9rem 1rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  header.topbar .brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.05rem; }
+  header.topbar .brand .logo { font-size: 1.3rem; }
+  header.topbar button.icon-btn {
+    background: none; border: none; font-size: 1.4rem; padding: 0.4rem 0.6rem;
+    border-radius: 8px; color: var(--muted); cursor: pointer;
+  }
+  header.topbar button.icon-btn:active { background: var(--surface-2); }
+
+  main { padding: 1rem 1rem calc(6.5rem + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* Generic form controls */
+  label.field-label { display: block; font-size: 0.85rem; color: var(--muted); margin: 1rem 0 0.35rem; font-weight: 600; }
+  input[type="text"], input[type="tel"] {
+    width: 100%; padding: 0.8rem 0.9rem; font-size: 1rem;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text);
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    padding: 0.9rem 1.1rem; border-radius: 12px; border: 1px solid transparent;
+    font-size: 1rem; font-weight: 600; cursor: pointer; min-height: 48px;
+    width: 100%;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:active { background: var(--accent-dark); }
+  .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .btn-secondary:active { background: var(--surface-2); }
+  .btn-ghost { background: none; color: var(--accent-dark); border: none; padding: 0.6rem; min-height: auto; width: auto; font-weight: 600; }
+  .btn-danger-ghost { background: none; color: var(--danger); border: none; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-row { display: flex; gap: 0.6rem; margin-top: 0.6rem; }
+  .btn-row .btn { flex: 1; }
+
+  .stack { display: flex; flex-direction: column; gap: 0.75rem; }
+
+  /* Bottom action bar */
+  .bottom-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  }
+  .bottom-bar-inner { max-width: 640px; margin: 0 auto; }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; }
+
+  /* Capture screen */
+  .capture-choices { display: grid; gap: 0.75rem; margin-top: 1.2rem; }
+  .capture-choices .btn { font-size: 1.05rem; padding: 1.1rem; }
+
+  /* Prepare/preview */
+  .photo-frame {
+    background: #111; border-radius: 12px; overflow: hidden; position: relative;
+    display: flex; align-items: center; justify-content: center; min-height: 260px; max-height: 55vh;
+  }
+  .photo-frame img { max-width: 100%; max-height: 55vh; display: block; }
+  .photo-controls { display: flex; gap: 0.6rem; margin-top: 0.75rem; }
+  .photo-controls .btn { flex: 1; }
+
+  /* Zuschnitt-Editor */
+  .crop-frame {
+    background: #111; border-radius: 12px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; min-height: 300px; max-height: 62vh;
+  }
+  #crop-editor-host { position: relative; width: 100%; height: 62vh; }
+  #crop-editor-host canvas { max-width: 100%; }
+
+  /* Processing */
+  .processing-wrap { text-align: center; padding: 3rem 1rem; }
+  .spinner {
+    width: 48px; height: 48px; margin: 0 auto 1.2rem;
+    border: 4px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress-track { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin-top: 1rem; }
+  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.2s; }
+
+  /* Review / item list */
+  #review-totals-card { margin-bottom: 1rem; }
+  .thumb-row { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 1rem; }
+  .thumb-row .thumb {
+    width: 64px; height: 64px; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); flex-shrink: 0;
+    background: #111;
+  }
+  .thumb-row .thumb-meta { flex: 1; font-size: 0.85rem; color: var(--muted); }
+  .thumb-row .thumb-actions { display: flex; gap: 0.4rem; }
+  .thumb-row .thumb-actions button {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0.5rem 0.6rem; font-size: 0.85rem; cursor: pointer;
+  }
+
+  .item-row {
+    display: grid; grid-template-columns: 1fr 90px 34px; gap: 0.5rem; align-items: center;
+    padding: 0.6rem 0.6rem; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.5rem;
+    background: var(--surface);
+  }
+  .item-row.low-confidence { border-color: var(--warn); background: var(--warn-soft); }
+  /* Pfandzeile rückt sichtbar unter die Position darüber, statt gleichrangig
+     danebenzustehen: Einzug, engerer Abstand nach oben, gestrichelter Rahmen
+     und ein Verbindungspfeil zeigen die Zugehörigkeit auf einen Blick, nicht
+     nur über ein kleines Badge, das man leicht übersieht. */
+  .item-row.is-deposit {
+    grid-template-columns: 1.1rem 1fr 90px 34px;
+    border-style: dashed;
+    background: var(--surface-2);
+    margin-left: 1.3rem;
+    width: calc(100% - 1.3rem);
+    margin-top: -0.55rem;
+  }
+  .item-row input[type="text"] { padding: 0.55rem 0.6rem; font-size: 0.95rem; }
+  .item-row .price-input { text-align: right; font-variant-numeric: tabular-nums; }
+  .item-row .del-btn {
+    background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 0.2rem;
+  }
+  .deposit-connector { color: var(--muted); font-weight: 700; text-align: center; align-self: center; }
+  .low-conf-tag {
+    display: inline-block; font-size: 0.7rem; font-weight: 700; color: var(--warn);
+    background: #fff; border: 1px solid var(--warn); border-radius: 999px; padding: 0.05rem 0.4rem; margin-left: 0.4rem;
+  }
+  .item-list-empty { text-align: center; color: var(--muted); padding: 2rem 1rem; }
+
+  .raw-text-toggle { margin-top: 0.75rem; }
+  .raw-text-box {
+    margin-top: 0.6rem; background: var(--surface-2); border-radius: 10px; padding: 0.8rem;
+    font-family: ui-monospace, monospace; font-size: 0.8rem; white-space: pre-wrap; word-break: break-word;
+    max-height: 240px; overflow-y: auto; color: var(--muted);
+  }
+
+  /* Assign screen */
+  .assign-row {
+    display: flex; flex-direction: column; gap: 0.5rem;
+    padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.6rem;
+    background: var(--surface);
+  }
+  .assign-row.is-deposit {
+    border-style: dashed;
+    background: var(--surface-2);
+    margin-left: 1.3rem;
+    width: calc(100% - 1.3rem);
+    margin-top: -0.45rem;
+  }
+  .assign-row .assign-item-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .assign-row .assign-item-name { font-weight: 600; }
+  .assign-row .assign-item-price { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .assign-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+  .assign-chip {
+    padding: 0.55rem 0.3rem; border-radius: 8px; border: 1.5px solid var(--border); background: var(--surface);
+    font-size: 0.85rem; font-weight: 600; cursor: pointer; color: var(--muted); text-align: center;
+  }
+  .assign-chip[data-target="me"].active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .assign-chip[data-target="shared"].active { background: var(--shared); border-color: var(--shared); color: #fff; }
+  .assign-chip[data-target="other"].active { background: var(--other); border-color: var(--other); color: #fff; }
+
+  .bulk-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 1rem; }
+  .bulk-actions button {
+    flex: 1 1 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+    padding: 0.5rem 0.9rem; font-size: 0.82rem; font-weight: 600; cursor: pointer; color: var(--text);
+  }
+
+  .totals-card { position: sticky; bottom: calc(4.6rem + env(safe-area-inset-bottom)); z-index: 15; }
+  .totals-row { display: flex; justify-content: space-between; font-size: 0.92rem; padding: 0.15rem 0; }
+  .totals-row.me strong { color: var(--me); }
+  .totals-row.other strong { color: var(--other); }
+  .totals-row.warn { color: var(--warn); font-weight: 700; }
+
+  /* Reconcile */
+  .diff-display { text-align: center; padding: 1.2rem; }
+  .diff-value { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .diff-value.zero { color: var(--accent); }
+  .diff-value.nonzero { color: var(--danger); }
+
+  /* Summary */
+  .summary-hero { text-align: center; padding: 1.2rem 0.5rem 1.6rem; }
+  .summary-hero .owed-amount { font-size: 2.6rem; font-weight: 800; color: var(--accent-dark); font-variant-numeric: tabular-nums; }
+  .summary-hero .owed-label { font-size: 1.15rem; color: var(--muted); margin-top: 0.3rem; }
+  .summary-breakdown { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 1rem; }
+  .summary-breakdown .row { display: flex; justify-content: space-between; font-size: 0.95rem; }
+  .summary-breakdown .row.total { font-weight: 700; border-top: 1px solid var(--border); padding-top: 0.5rem; margin-top: 0.3rem; }
+
+  .copy-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 1rem; }
+  .copy-grid .btn { font-size: 0.88rem; padding: 0.75rem 0.5rem; }
+
+  details.instructions { margin-top: 1.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0; }
+  details.instructions summary { padding: 0.9rem 1rem; font-weight: 600; cursor: pointer; }
+  details.instructions .instructions-body { padding: 0 1rem 1rem; font-size: 0.9rem; color: var(--muted); }
+  details.instructions ol { margin: 0; padding-left: 1.2rem; }
+  details.instructions li { margin-bottom: 0.4rem; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: calc(5.5rem + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--accent-dark); color: #fff; padding: 0.6rem 1rem; border-radius: 999px;
+    font-size: 0.85rem; z-index: 40; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Modals */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(10,15,12,0.55); z-index: 50;
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .modal-overlay.zoom { align-items: center; padding: 1rem; }
+  .modal-overlay.hidden { display: none; }
+  .modal-sheet {
+    background: var(--surface); width: 100%; max-width: 640px; border-radius: 16px 16px 0 0;
+    max-height: 85vh; overflow-y: auto; padding: 1.2rem 1.1rem calc(1.4rem + env(safe-area-inset-bottom));
+  }
+  .modal-sheet h2 { display: flex; justify-content: space-between; align-items: center; }
+  .modal-sheet h2 button { background: none; border: none; font-size: 1.4rem; color: var(--muted); cursor: pointer; }
+  .modal-sheet h3 { margin-top: 1.2rem; font-size: 0.95rem; }
+  .modal-sheet p { font-size: 0.92rem; color: var(--muted); }
+  .zoom-img-wrap img { max-width: 100%; max-height: 90vh; border-radius: 8px; }
+
+  .banner {
+    border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem; margin-bottom: 0.9rem;
+  }
+  .banner.warn { background: var(--warn-soft); color: var(--warn); }
+  .banner.info { background: var(--accent-soft); color: var(--accent-dark); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="logo">🧾</span> Bon-Split</div>
+  <button class="icon-btn" id="btn-help" aria-label="Hilfe" type="button">❓</button>
+</header>
+
+<main>
+
+  <!-- Screen 1: Start -->
+  <section id="screen-start" class="screen">
+    <h1>Neuer Bon</h1>
+    <p style="color:var(--muted)">Fotografiere den Kassenzettel oder wähle ein Foto aus der Galerie. Alles läuft direkt auf deinem Handy — nichts wird hochgeladen.</p>
+
+    <label class="field-label" for="input-second-person">Name der zweiten Person</label>
+    <input type="text" id="input-second-person" placeholder="z. B. Alex" autocomplete="off">
+
+    <div class="capture-choices">
+      <button class="btn btn-primary" id="btn-take-photo" type="button">📷 Foto aufnehmen</button>
+      <button class="btn btn-secondary" id="btn-pick-gallery" type="button">🖼️ Aus Galerie wählen</button>
+    </div>
+    <input type="file" accept="image/*" capture="environment" id="file-camera" class="hidden">
+    <input type="file" accept="image/*" id="file-gallery" class="hidden">
+  </section>
+
+  <!-- Screen 2: Prepare / rotate before OCR -->
+  <section id="screen-prepare" class="screen">
+    <h1>Bon prüfen</h1>
+    <div class="photo-frame">
+      <img id="prepare-img" alt="Foto des Kassenbons">
+    </div>
+    <div class="photo-controls">
+      <button class="btn btn-secondary" id="btn-rotate-prepare" type="button">↻ Drehen</button>
+      <button class="btn btn-secondary" id="btn-retake" type="button">Anderes Foto</button>
+    </div>
+  </section>
+
+  <!-- Screen 2b: Zuschnitt / Ecken korrigieren -->
+  <section id="screen-crop" class="screen">
+    <h1>Ecken prüfen</h1>
+    <p style="color:var(--muted)" id="crop-hint">Ecken werden automatisch erkannt …</p>
+    <div class="crop-frame">
+      <div id="crop-editor-host"></div>
+    </div>
+    <div class="photo-controls">
+      <button class="btn btn-secondary" id="btn-crop-redetect" type="button">Erneut erkennen</button>
+      <button class="btn btn-secondary" id="btn-crop-reset" type="button">Ecken zurücksetzen</button>
+    </div>
+  </section>
+
+  <!-- Screen 3: Processing -->
+  <section id="screen-processing" class="screen">
+    <div class="processing-wrap">
+      <div class="spinner"></div>
+      <h2 id="processing-status">Bon wird erkannt …</h2>
+      <p style="color:var(--muted)">Das kann auf dem Handy ein paar Sekunden dauern.</p>
+      <div class="progress-track"><div class="progress-fill" id="processing-progress"></div></div>
+    </div>
+  </section>
+
+  <!-- Screen 4: Review / correction -->
+  <section id="screen-review" class="screen">
+    <h1>Positionen prüfen</h1>
+    <div id="review-store-banner"></div>
+    <div class="card" id="review-totals-card"><div id="review-totals-body"></div></div>
+
+    <div class="thumb-row">
+      <img id="review-thumb" class="thumb" alt="Bon-Vorschau, antippen zum Vergrößern">
+      <div class="thumb-meta">Unsichere Zeilen sind gelb markiert — kurz prüfen.</div>
+      <div class="thumb-actions">
+        <button id="btn-rotate-review" type="button" title="Drehen">↻</button>
+        <button id="btn-reocr" type="button" title="Erneut erkennen">🔁</button>
+      </div>
+    </div>
+
+    <div id="review-items" class="stack"></div>
+
+    <button class="btn btn-secondary" id="btn-add-item" type="button">+ Position hinzufügen</button>
+
+    <div class="raw-text-toggle">
+      <button class="btn-ghost" id="btn-toggle-raw" type="button">Rohtext anzeigen</button>
+      <div id="raw-text-box" class="raw-text-box hidden"></div>
+    </div>
+  </section>
+
+  <!-- Screen 5: Assign -->
+  <section id="screen-assign" class="screen">
+    <button class="btn-ghost" id="btn-back-to-review" type="button" style="padding-left:0;">← Zurück zu den Positionen</button>
+    <h1>Aufteilen</h1>
+    <div class="bulk-actions">
+      <button id="bulk-me" type="button">Alles: Ich</button>
+      <button id="bulk-shared" type="button">Alles: Geteilt</button>
+      <button id="bulk-other" type="button">Alles: Andere</button>
+      <button id="bulk-reset" type="button">Zurücksetzen</button>
+    </div>
+    <div id="assign-items" class="stack"></div>
+    <div class="card totals-card" id="assign-totals-card">
+      <div id="assign-totals-body"></div>
+    </div>
+  </section>
+
+  <!-- Screen 6: Reconcile -->
+  <section id="screen-reconcile" class="screen">
+    <button class="btn-ghost" id="btn-back-to-assign" type="button" style="padding-left:0;">← Zurück zur Aufteilung</button>
+    <h1>Gegenprobe</h1>
+    <p style="color:var(--muted)">Tippe die Endsumme vom Bon ein — wir sagen dir, ob und wie viel fehlt.</p>
+    <div id="reconcile-detected-banner"></div>
+    <label class="field-label" for="input-receipt-total">Summe auf dem Bon</label>
+    <input type="text" inputmode="decimal" id="input-receipt-total" placeholder="z. B. 23,45">
+
+    <div class="diff-display">
+      <div id="diff-value" class="diff-value zero">—</div>
+      <div style="color:var(--muted); font-size:0.85rem; margin-top:0.3rem;" id="diff-label"></div>
+    </div>
+    <button class="btn btn-secondary hidden" id="btn-add-remainder" type="button">Restbetrag als Position übernehmen</button>
+  </section>
+
+  <!-- Screen 7: Summary -->
+  <section id="screen-summary" class="screen">
+    <div id="summary-unassigned-banner"></div>
+    <div class="card summary-hero">
+      <div class="owed-amount" id="summary-owed-amount">0,00 €</div>
+      <div class="owed-label" id="summary-owed-label">schuldet dir</div>
+    </div>
+
+    <div class="card" style="margin-top:0.8rem;">
+      <div class="summary-breakdown">
+        <div class="row"><span>Bon gesamt</span><strong id="summary-total">0,00 €</strong></div>
+        <div class="row"><span>Dein Anteil</span><strong id="summary-mine">0,00 €</strong></div>
+        <div class="row total"><span id="summary-other-label">Anteil andere Person</span><strong id="summary-other">0,00 €</strong></div>
+      </div>
+    </div>
+
+    <div class="copy-grid">
+      <button class="btn btn-secondary" id="copy-amount" type="button">Betrag kopieren</button>
+      <button class="btn btn-secondary" id="copy-total" type="button">Gesamt kopieren</button>
+      <button class="btn btn-secondary" id="copy-note" type="button">Notiz kopieren</button>
+      <button class="btn btn-secondary" id="copy-list" type="button">Liste kopieren</button>
+    </div>
+
+    <details class="instructions">
+      <summary>So trägst du es in Splitwise ein</summary>
+      <div class="instructions-body" id="splitwise-instructions"></div>
+    </details>
+
+    <div style="margin-top:1.4rem;">
+      <button class="btn btn-primary" id="btn-new-receipt" type="button">Neuer Bon</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="bottom-bar" id="bottom-bar">
+  <div class="bottom-bar-inner" id="bottom-bar-inner"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Help modal -->
+<div class="modal-overlay hidden" id="modal-help">
+  <div class="modal-sheet">
+    <h2>Kurzhilfe <button id="btn-close-help" type="button" aria-label="Schließen">✕</button></h2>
+    <h3>Installation</h3>
+    <p>Öffne im Browser-Menü „Zum Startbildschirm hinzufügen" — danach startet Bon-Split wie eine normale App, mit eigenem Icon.</p>
+    <h3>Foto-Tipps</h3>
+    <p>Bon frisch fotografieren (verblasste Thermobons sind kaum noch lesbar), flach hinlegen, gleichmäßig ausleuchten, Handy möglichst parallel zum Bon halten.</p>
+    <h3>Markierungen</h3>
+    <p>Gelb umrandete Zeilen wurden unsicher erkannt — kurz gegenprüfen und bei Bedarf korrigieren.</p>
+    <h3>Zuordnen</h3>
+    <p>Tippe bei einer Position auf Ich, Geteilt oder Andere. Tippst du die aktive Auswahl nochmal an, wird sie wieder aufgehoben. Pfandzeilen übernehmen automatisch die Zuordnung der Position darüber.</p>
+    <h3>Datenschutz</h3>
+    <p>Alles läuft lokal auf deinem Gerät. Es wird nichts hochgeladen, es gibt kein Konto. Gespeichert wird nur der Name der zweiten Person.</p>
+  </div>
+</div>
+
+<!-- Zoom modal -->
+<div class="modal-overlay zoom hidden" id="modal-zoom">
+  <div class="zoom-img-wrap"><img id="zoom-img" alt="Bon vergrößert"></div>
+</div>
+
+<canvas id="work-canvas" class="hidden"></canvas>
+
+<!--
+  Primärer OCR-Motor: ppu-paddle-ocr (PaddleOCR PP-OCRv6-tiny über onnxruntime-web).
+  Anders als Tesseract hat es einen vorgeschalteten Textdetektor (DB) statt einer
+  heuristischen Seitensegmentierung - dadurch werden Tischmuster/Holzmaserung nicht
+  als Text gelesen und ein vorheriger Zuschnitt ist nicht mehr zwingend nötig.
+  Modelle laden per fetch() beim ersten Aufruf (~6 MB) und landen im HTTP-Cache.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/ort.all.bundle.min.mjs",
+    "ppu-ocv/canvas-web": "https://cdn.jsdelivr.net/npm/ppu-ocv@3.3.0/index.canvas-web.js"
+  }
+}
+</script>
+<script type="module">
+  // Wird lazy importiert; getPpuService() im Hauptskript wartet auf dieses Promise.
+  window.__ppuModPromise = import("https://cdn.jsdelivr.net/npm/ppu-paddle-ocr@6.4.1/web/index.js");
+</script>
+
+<!--
+  Zuschnitt/Entzerrung: scanic (Rust/WASM, ~100 KB inkl. WASM, keine Abhängigkeiten).
+  Ersetzt den früheren selbstgebauten Helligkeits-Zuschnitt, der auf Holzmaserung
+  & unruhigem Hintergrund unzuverlässig war. Der ML-Eckendetektor (DocCornerNet,
+  lazy nachgeladen) findet den Bon auch dort, wo die klassische Kontursuche
+  (Otsu/Canny) an Tischmustern hängen bleibt.
+-->
+<script type="module">
+  window.__scanicModPromise = import("https://esm.sh/scanic@1.6.0");
+</script>
+
+<!-- Fallback-Motor, falls ppu-paddle-ocr nicht laden konnte (CDN down, Netzwerkfehler). -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+"use strict";
+
+/* ============================== Konstanten ============================== */
+
+const STORAGE_KEY_NAME = "bonsplit.secondPersonName";
+const LOW_CONFIDENCE_THRESHOLD = 80; // Konfidenz 0-100, gilt für beide Engines gleich
+
+/* Lange Kante, auf die ein Foto vor der Erkennung skaliert wird. Mehr Auflösung
+   bringt für Bontext nichts (gemessen: identisches Ergebnis bei 1500x2000 wie bei
+   3000x4000, nur langsamer) und bleibt so unter jedem Canvas-Flächenlimit. */
+const OCR_TARGET_LONG_EDGE = 1600;
+
+const CHAINS = [
+  { match: "REWE", label: "REWE" },
+  { match: "EDEKA", label: "EDEKA" },
+  { match: "ALDI SÜD", label: "ALDI Süd" },
+  { match: "ALDI NORD", label: "ALDI Nord" },
+  { match: "ALDI", label: "ALDI" },
+  { match: "LIDL", label: "Lidl" },
+  { match: "KAUFLAND", label: "Kaufland" },
+  { match: "NETTO", label: "Netto" },
+  { match: "PENNY", label: "Penny" },
+  { match: "ROSSMANN", label: "Rossmann" },
+  { match: "MARKTKAUF", label: "Marktkauf" },
+  { match: "GLOBUS", label: "Globus" },
+  { match: "FAMILA", label: "famila" },
+  { match: "NORMA", label: "Norma" },
+  { match: "REAL", label: "real" },
+  { match: "DM", label: "dm" },
+];
+
+/* Preis am Zeilenende. Deutsche Bons hängen an den Betrag oft ein Pfand-Sternchen
+   und ein ein- bis zweistelliges MwSt-Kürzel an: "1,49 B", "0,25*B", "2,49 AW". */
+const PRICE_AT_END_RE = /(-)?\s*(\d{1,4}[.,]\d{2})\s*(-)?\s*(\*)?\s*([A-Za-z]{1,2})?\s*$/;
+
+/* "Bio E.Mango  3,69 € x  2" – Einzelpreis und Menge stehen vor dem Zeilenbetrag.
+   Wird auf den Namensteil angewendet, nachdem der Zeilenbetrag abgetrennt wurde.
+   Das Währungszeichen wird von der OCR gern als "C" oder "e" gelesen und die Menge
+   bekommt manchmal einen Punkt angehängt - beides wird hier toleriert. */
+const INLINE_QTY_RE = /^(.*?)\s+(\d{1,4}[.,]\d{2})\s*[^\dxX\s]{0,2}\s*[xX]\s*(\d{1,3})\s*[.,;:]?\s*$/;
+
+/* "3x Joghurt" – Menge als Präfix vor dem Artikelnamen. */
+const QTY_PREFIX_RE = /^(\d{1,3})\s*[xX]\s*(.+)$/;
+
+/* "   3 x     0,99" – REWE & Co. drucken Menge mal Einzelpreis als eigene Zeile
+   UNTER dem Artikel. Die Zeile ist kein eigener Posten, sondern die Mengenangabe
+   zur Position darüber. */
+const QTY_DETAIL_LINE_RE = /^\s*(\d{1,3})\s*[xX]\s*[^\dxX\s]{0,2}\s*(\d{1,4}[.,]\d{2})\s*[^\d]*$/;
+
+/* "0,250 kg x  1,29 €/kg" – Gewichtszeile, gehört zur Position darüber. */
+const WEIGHT_LINE_RE = /^\s*(\d+[.,]\d+\s*(?:kg|g|l|ml))\s*[xX]/i;
+
+/* Zwischen jedem Buchstaben ein optionales Leerzeichen zulassen: der häufigste
+   OCR-Fehler bei "Pfand" ist ein Leerzeichen mitten im Wort ("Pf and" statt
+   "Pfand"), beobachtet an einem echten Bonfoto. \bpfand\b allein hätte das
+   nicht gefunden, weil es dann zwei separate Wörter sind. */
+const PFAND_WORD_RE = /\bp\s?f\s?a\s?n\s?d\b/i;
+const LEERGUT_RE = /\bleergut\b/i;
+const DPG_RE = /\bdpg\b/i;
+const DEPOSIT_RE = /\bp\s?f\s?a\s?n\s?d\b|\bleergut\b|\bdpg\b/i;
+
+/**
+ * Erkennt eine Pfandzeile und liefert zugleich den bereinigten Anzeigenamen -
+ * OCR-Verballhornungen wie "Pf and" werden zu "Pfand" korrigiert, statt den
+ * kaputten Rohtext unverändert anzuzeigen. null = keine Pfandzeile.
+ */
+function canonicalDepositLabel(text) {
+  if (LEERGUT_RE.test(text)) return "Leergut";
+  if (PFAND_WORD_RE.test(text)) return DPG_RE.test(text) ? "Pfand DPG" : "Pfand";
+  if (DPG_RE.test(text)) return "Pfand DPG";
+  return null;
+}
+
+/* Die in Deutschland üblichen Pfandbeträge - eine kleine, feste Menge. Wenn eine
+   erkannte Pfandzeile nah an einem dieser Werte liegt, aber nicht exakt trifft
+   (typischer OCR-Ziffernfehler, z. B. "0,23" statt "0,25"), wird auf den
+   nächsten bekannten Wert korrigiert. Liegt der erkannte Betrag weit von jedem
+   bekannten Wert entfernt, wird nichts geändert - lieber unkorrigiert als eine
+   echte Abweichung stillschweigend überschreiben. */
+const KNOWN_DEPOSIT_AMOUNTS = [0.08, 0.15, 0.25, 1.5, 3];
+const DEPOSIT_SNAP_TOLERANCE = 0.05;
+
+function snapDepositPrice(perUnitPrice) {
+  let best = null, bestDiff = Infinity;
+  for (let i = 0; i < KNOWN_DEPOSIT_AMOUNTS.length; i++) {
+    const diff = Math.abs(perUnitPrice - KNOWN_DEPOSIT_AMOUNTS[i]);
+    if (diff < bestDiff) { bestDiff = diff; best = KNOWN_DEPOSIT_AMOUNTS[i]; }
+  }
+  if (best !== null && bestDiff > 0.001 && bestDiff <= DEPOSIT_SNAP_TOLERANCE) return best;
+  return perUnitPrice;
+}
+
+/* Ab der Summenzeile folgen nur noch Zahlungs-, Steuer- und Fußzeilen. */
+const TOTAL_LINE_RE = /\b(summe|gesamtbetrag|gesamt|zu\s*zahlen|total)\b/i;
+
+const EXCLUDE_RE = /\b(mwst|ust|steuer|st-?nr|ec[-\s]?karte|girocard|visa|mastercard|maestro|kartenzahlung|barzahlung|rückgeld|ruckgeld|gegeben|zwischensumme|posten|beleg|trace|terminal|bediener|kundennr|payback|punkte|tel|www|öffnungszeiten|netto|brutto|umsatz|eur|datum|uhrzeit)\b/i;
+
+/* ============================== State ============================== */
+
+function initialState() {
+  return {
+    screen: "start",
+    secondPersonName: localStorage.getItem(STORAGE_KEY_NAME) || "",
+    imageDataUrl: null,
+    rotation: 0,
+    rawText: "",
+    storeName: null,
+    detectedTotal: null,
+    items: [],
+    receiptTotalInput: "",
+  };
+}
+
+// Bewusst var: so liegt der State auf window und test.html kann ihn auslesen.
+var state = initialState();
+let itemCounter = 0;
+
+/* ============================== Helpers ============================== */
+
+function nextId() {
+  itemCounter += 1;
+  return "item-" + itemCounter;
+}
+
+function parseGermanPrice(str) {
+  if (typeof str !== "string") return 0;
+  const cleaned = str.trim().replace(/\s/g, "").replace(",", ".");
+  const value = parseFloat(cleaned);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function formatEUR(value) {
+  const n = Number.isFinite(value) ? value : 0;
+  return n.toFixed(2).replace(".", ",") + " €";
+}
+
+function formatPlainNumber(value) {
+  const n = Number.isFinite(value) ? value : 0;
+  return n.toFixed(2).replace(".", ",");
+}
+
+function setScreen(name) {
+  state.screen = name;
+  document.querySelectorAll(".screen").forEach(function (el) {
+    el.classList.toggle("active", el.id === "screen-" + name);
+  });
+  renderBottomBar();
+  window.scrollTo(0, 0);
+}
+
+function showToast(text) {
+  const toast = document.getElementById("toast");
+  toast.textContent = text;
+  toast.classList.add("show");
+  setTimeout(function () { toast.classList.remove("show"); }, 1600);
+}
+
+/* ============================== Parsing ============================== */
+
+function escapeRegExp(str) {
+  return str.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
+}
+
+function detectStoreName(lines) {
+  const head = lines.slice(0, 8).join(" ").toUpperCase();
+  for (let i = 0; i < CHAINS.length; i++) {
+    const chain = CHAINS[i];
+    // Wortgrenzen selbst bauen: \b greift bei Umlauten nicht zuverlässig.
+    const re = new RegExp("(^|[^A-ZÄÖÜ])" + escapeRegExp(chain.match) + "([^A-ZÄÖÜ]|$)");
+    if (re.test(head)) return chain.label;
+  }
+  return null;
+}
+
+/* Vorzeichen kann vor oder hinter dem Betrag stehen: "-1,00" wie "1,00-". */
+function signedPriceFromMatch(match) {
+  const negative = Boolean(match[1] || match[3]);
+  return parseGermanPrice(match[2]) * (negative ? -1 : 1);
+}
+
+/**
+ * Sucht die aufgedruckte Endsumme. Bewusst die LETZTE Summenzeile:
+ * Bons mit Rabatt drucken erst die Zwischensumme, dann den Abzug, dann die Endsumme.
+ */
+function detectTotal(lines) {
+  let total = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!TOTAL_LINE_RE.test(line)) continue;
+    if (/zwischensumme/i.test(line)) continue;
+    const match = line.match(PRICE_AT_END_RE);
+    if (match) total = signedPriceFromMatch(match);
+  }
+  return total;
+}
+
+/**
+ * lines: Array<string> - bereits getrimmte, nicht-leere Zeilen
+ * confidences: Array<number>|null - parallele Tesseract-Konfidenzwerte je Zeile (0-100)
+ */
+function parseReceiptText(lines, confidences) {
+  const storeName = detectStoreName(lines);
+  const detectedTotal = detectTotal(lines);
+  const items = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const conf = confidences && typeof confidences[i] === "number" ? confidences[i] : 100;
+
+    // Ab der Summenzeile beginnt der Zahlungs-/Steuerteil - dort stehen keine Artikel mehr.
+    if (TOTAL_LINE_RE.test(line)) break;
+
+    // "0,250 kg x 1,29 €/kg" gehört zur Position darüber, ist keine eigene Zeile.
+    const weightMatch = line.match(WEIGHT_LINE_RE);
+    if (weightMatch && items.length > 0) {
+      const prev = items[items.length - 1];
+      if (prev.name.indexOf("(") === -1) {
+        prev.name += " (" + weightMatch[1].replace(/\s+/g, " ").trim() + ")";
+      }
+      continue;
+    }
+
+    // "  3 x  0,99" ist die Mengenangabe zur Position darüber, kein eigener Posten.
+    const qtyDetail = line.match(QTY_DETAIL_LINE_RE);
+    if (qtyDetail && items.length > 0) {
+      const prev = items[items.length - 1];
+      prev.qty = parseInt(qtyDetail[1], 10) || prev.qty;
+      prev.confidence = Math.min(prev.confidence, conf);
+      continue;
+    }
+
+    if (EXCLUDE_RE.test(line)) continue;
+
+    const priceMatch = line.match(PRICE_AT_END_RE);
+    if (!priceMatch) continue;
+
+    const price = signedPriceFromMatch(priceMatch);
+    let namePart = line.slice(0, priceMatch.index).trim();
+    let qty = 1;
+
+    // "Bio E.Mango  3,69 € x  2" -> Name + Menge; der Zeilenbetrag ist bereits abgetrennt.
+    const inlineQty = namePart.match(INLINE_QTY_RE);
+    if (inlineQty) {
+      namePart = inlineQty[1].trim();
+      qty = parseInt(inlineQty[3], 10) || 1;
+    } else {
+      const prefixQty = namePart.match(QTY_PREFIX_RE);
+      if (prefixQty) {
+        qty = parseInt(prefixQty[1], 10) || 1;
+        namePart = prefixQty[2].trim();
+      }
+    }
+
+    // Ohne Buchstaben im Namen ist es kein Artikel, sondern eine Zahlungs- oder Trennzeile.
+    if (!/[A-Za-zÄÖÜäöüß]/.test(namePart)) continue;
+
+    const depositLabel = canonicalDepositLabel(namePart);
+    const isDeposit = depositLabel !== null;
+    let finalPrice = price;
+    if (isDeposit) {
+      namePart = depositLabel; // "Pf and" etc. -> sauberer Anzeigename
+      // Leergut-Rückgabe bleibt unangetastet: das ist meist die Summe mehrerer,
+      // ggf. unterschiedlicher Pfandarten (z. B. 3x 0,25 = 0,75) und kein
+      // Einzelwert, den man sinnvoll auf EINEN bekannten Pfandbetrag snappen kann.
+      if (depositLabel !== "Leergut" && price > 0) {
+        const perUnit = price / (qty || 1);
+        finalPrice = snapDepositPrice(perUnit) * (qty || 1);
+      }
+    }
+    let depositFor = null;
+    if (isDeposit) {
+      for (let k = items.length - 1; k >= 0; k--) {
+        if (!items[k].isDeposit) { depositFor = items[k].id; break; }
+      }
+    }
+
+    items.push({
+      id: nextId(),
+      name: namePart,
+      price: finalPrice,
+      qty: qty,
+      isDeposit: isDeposit,
+      depositFor: depositFor,
+      confidence: conf,
+      assignment: null,
+    });
+  }
+
+  return { storeName: storeName, items: items, detectedTotal: detectedTotal };
+}
+
+function itemDisplayName(item) {
+  return item.qty > 1 ? item.qty + "× " + item.name : item.name;
+}
+
+/* ============================== Bild / Rotation ============================== */
+
+function loadImageFromFile(file) {
+  return new Promise(function (resolve, reject) {
+    const reader = new FileReader();
+    reader.onload = function () { resolve(reader.result); };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(dataUrl) {
+  return new Promise(function (resolve, reject) {
+    const img = new Image();
+    img.onload = function () { resolve(img); };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Dreht das Foto und verkleinert es zugleich auf eine für OCR sinnvolle Größe.
+ * Ein 12-Megapixel-Handyfoto direkt in die Erkennung zu geben dauert bei Tesseract
+ * Minuten, ohne dass das Ergebnis besser wird - für Bontext genügt ein Bruchteil.
+ */
+function getRotatedCanvas(img, rotationDeg) {
+  const canvas = document.getElementById("work-canvas");
+  const ctx = canvas.getContext("2d");
+  const swap = rotationDeg === 90 || rotationDeg === 270;
+
+  const longEdge = Math.max(img.naturalWidth, img.naturalHeight);
+  const scale = Math.min(1, OCR_TARGET_LONG_EDGE / longEdge);
+  const width = Math.round(img.naturalWidth * scale);
+  const height = Math.round(img.naturalHeight * scale);
+
+  canvas.width = swap ? height : width;
+  canvas.height = swap ? width : height;
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((rotationDeg * Math.PI) / 180);
+  ctx.drawImage(img, -width / 2, -height / 2, width, height);
+  ctx.restore();
+  return canvas;
+}
+
+/**
+ * Wie getRotatedCanvas, aber ohne Verkleinerung. Für den Zuschnitt-Schritt wird
+ * die volle Auflösung gebraucht - die Ecken werden auf einem kleinen Bild
+ * geschätzt (schnell), aber aus dem großen Original entzerrt (scharf).
+ */
+function getFullResRotatedCanvas(img, rotationDeg) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const swap = rotationDeg === 90 || rotationDeg === 270;
+  canvas.width = swap ? img.naturalHeight : img.naturalWidth;
+  canvas.height = swap ? img.naturalWidth : img.naturalHeight;
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((rotationDeg * Math.PI) / 180);
+  ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  ctx.restore();
+  return canvas;
+}
+
+/* ============================== Zuschnitt: scanic ============================== */
+
+let cropSourceCanvas = null; // volle Auflösung, bereits gedreht
+let cropSourceImg = null;    // dieselbe Canvas als <img>, das scanic erwartet
+let cornerEditor = null;
+
+function getScanicModule() {
+  if (!window.__scanicModPromise) throw new Error("scanic-Modul wurde nicht geladen");
+  return window.__scanicModPromise;
+}
+
+async function goToCropScreen() {
+  const img = await loadImageElement(state.imageDataUrl);
+  cropSourceCanvas = getFullResRotatedCanvas(img, state.rotation);
+  cropSourceImg = await loadImageElement(cropSourceCanvas.toDataURL("image/jpeg", 0.92));
+
+  setScreen("crop");
+  document.getElementById("crop-hint").textContent = "Ecken werden automatisch erkannt …";
+  mountCornerEditor(null);
+  await detectAndApplyCorners();
+}
+
+/**
+ * Sucht die vier Bon-Ecken. Erst der schnelle klassische Detektor (Kanten +
+ * Konturen); der versagt auf unruhigem Untergrund (Holzmaserung, Tischdecke)
+ * zuverlässig, deshalb bei niedriger Konfidenz sofort der ML-Detektor
+ * (DocCornerNet) hinterher - an genau diesem Fall gemessen deutlich robuster.
+ */
+async function detectAndApplyCorners() {
+  try {
+    const scanic = await getScanicModule();
+    let res = await scanic.scanDocument(cropSourceImg, { mode: "detect", maxProcessingDimension: 1000 });
+    if (!res.success || res.confidence < 0.6) {
+      document.getElementById("crop-hint").textContent = "Genauere Erkennung läuft …";
+      res = await scanic.scanDocument(cropSourceImg, { mode: "detect", detector: "ml" });
+    }
+    if (res.success && res.corners) {
+      mountCornerEditor(res.corners);
+      document.getElementById("crop-hint").textContent = "Ecken automatisch erkannt — bei Bedarf ziehen.";
+    } else {
+      mountCornerEditor(defaultCorners());
+      document.getElementById("crop-hint").textContent = "Bon nicht automatisch gefunden — bitte Ecken selbst ziehen.";
+    }
+  } catch (err) {
+    console.warn("Zuschnitt-Erkennung nicht verfügbar:", err);
+    mountCornerEditor(defaultCorners());
+    document.getElementById("crop-hint").textContent = "Automatische Erkennung nicht verfügbar — bitte Ecken selbst ziehen, oder unten „Ohne Zuschnitt“ wählen.";
+  }
+}
+
+function defaultCorners() {
+  const w = cropSourceImg.naturalWidth, h = cropSourceImg.naturalHeight;
+  const mx = w * 0.08, my = h * 0.04;
+  return {
+    topLeft: { x: mx, y: my },
+    topRight: { x: w - mx, y: my },
+    bottomRight: { x: w - mx, y: h - my },
+    bottomLeft: { x: mx, y: h - my },
+  };
+}
+
+// Schutz gegen ein Wettlaufproblem: wenn die automatische Erkennung genau in dem
+// Moment fertig wird, in dem der Nutzer schon "Zurücksetzen" oder "Erneut
+// erkennen" tippt, laufen zwei asynchrone Aufbauten gleichzeitig. Ohne diesen
+// Zähler könnte der ältere, langsamere Aufruf den neueren am Ende überschreiben.
+let cropMountToken = 0;
+
+async function mountCornerEditor(corners) {
+  const token = ++cropMountToken;
+  const host = document.getElementById("crop-editor-host");
+  if (cornerEditor) { cornerEditor.destroy(); cornerEditor = null; }
+  host.innerHTML = "";
+  if (!corners) return;
+  try {
+    const scanic = await getScanicModule();
+    if (token !== cropMountToken) return; // eine neuere Anfrage hat diese überholt
+    const editor = scanic.createCornerEditor({
+      container: host,
+      image: cropSourceImg,
+      corners: corners,
+      magnifier: { zoom: 2, size: 110 },
+      nudges: { enabled: true, steps: [1, 5] },
+      onConfirm: async function (finalCorners) {
+        await extractAndFinishCrop(finalCorners);
+      },
+    });
+    if (token !== cropMountToken) { editor.destroy(); return; }
+    cornerEditor = editor;
+  } catch (err) {
+    console.warn("Ecken-Editor nicht verfügbar:", err);
+    document.getElementById("crop-hint").textContent = "Zuschnitt-Editor nicht verfügbar — bitte unten „Ohne Zuschnitt“ wählen.";
+  }
+}
+
+async function extractAndFinishCrop(corners) {
+  try {
+    document.getElementById("crop-hint").textContent = "Bon wird entzerrt …";
+    const scanic = await getScanicModule();
+    const out = await scanic.extractDocument(cropSourceImg, corners, { output: "canvas" });
+    const canvas = out && out.output ? out.output : out;
+    finishCrop(canvas);
+  } catch (err) {
+    console.warn("Entzerren fehlgeschlagen, nutze Foto ungeschnitten:", err);
+    finishCrop(cropSourceCanvas);
+  }
+}
+
+function finishCrop(canvas) {
+  if (cornerEditor) { cornerEditor.destroy(); cornerEditor = null; }
+  // Der Rest der App (Vorschau, Drehen, Zoom, OCR) arbeitet mit state.imageDataUrl -
+  // das entzerrte Ergebnis tritt hier an die Stelle des Rohfotos, die Drehung ist
+  // bereits eingerechnet.
+  state.imageDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  state.rotation = 0;
+  runOCR();
+}
+
+/* ============================== OCR: ppu-paddle-ocr (primär) ============================== */
+
+let ppuServicePromise = null;
+
+function getPpuService() {
+  if (!ppuServicePromise) {
+    ppuServicePromise = (async function () {
+      if (!window.__ppuModPromise) throw new Error("ppu-paddle-ocr-Modul wurde nicht geladen");
+      const mod = await window.__ppuModPromise;
+      const svc = new mod.PaddleOcrService({
+        // "per-box" statt "per-line": wir gruppieren Zeilen selbst (siehe
+        // groupBoxesIntoLines) - die eingebaute Gruppierung verrutscht bei
+        // schräg fotografierten Bons um eine Zeile, weil linke Artikelspalte
+        // und rechte Preisspalte bei Neigung nicht mehr auf derselben y-Höhe liegen.
+        recognition: { strategy: "per-box", minimumConfidence: 0.5 },
+      });
+      await svc.initialize();
+      return svc;
+    })();
+  }
+  return ppuServicePromise;
+}
+
+function median(numbers) {
+  if (!numbers.length) return 0;
+  const sorted = numbers.slice().sort(function (a, b) { return a - b; });
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Fügt einzelne erkannte Textboxen zu Zeilen zusammen. Ein Bonfoto liegt so gut
+ * wie nie exakt gerade - die eingebaute Zeilengruppierung vieler OCR-Engines
+ * nimmt aber einfach gleiche y-Koordinaten als "eine Zeile" an und reißt bei
+ * Schräglage Artikelname und Preis auseinander.
+ *
+ * Zwei Ansätze haben sich an echten Bonfotos als falsch erwiesen, beide aus
+ * demselben Grund - die Korrektur bezieht sich auf einen wachsenden Bereich
+ * statt auf einen festen Bezugspunkt:
+ * - Ein globaler Neigungswinkel per Regression über alle Box-Mittelpunkte
+ *   überkorrigiert massiv, weil auf einem Bon fast alle Boxen in nur zwei weit
+ *   auseinanderliegenden x-Bereichen liegen (Artikel- und Preisspalte). Jede
+ *   kleine, ganz normale Höhendifferenz zwischen den Spalten wird dadurch als
+ *   riesiger Winkel fehlinterpretiert und über die Spaltenbreite hochgerechnet.
+ * - Zeilen anhand der Überlappung wachsender y-Spannen zu bilden lässt die
+ *   Toleranz bei jedem Treffer weiter wachsen ("Lawineneffekt") und verschluckt
+ *   nach wenigen Fehlgriffen den ganzen restlichen Bon in einer einzigen Zeile.
+ *
+ * Robust ist der einfachste Weg: nach der senkrechten Bildmitte jeder Box
+ * sortieren und nur gegen die UNMITTELBAR VORHERIGE Box vergleichen (kein
+ * wachsender Bezug). Gemessen an echten Fotos liegt der Versatz zwischen
+ * Artikel- und Preisbox derselben Zeile bei 5-12 px, der Sprung zur nächsten
+ * Zeile bei 25-35 px - eine feste, aus der mittleren Boxhöhe abgeleitete
+ * Schwelle dazwischen trennt beides zuverlässig.
+ */
+function groupBoxesIntoLines(boxes) {
+  const items = boxes
+    .filter(function (b) { return b && b.box && b.text && b.text.trim(); })
+    .map(function (b) {
+      return {
+        text: b.text.trim(),
+        confidence: typeof b.confidence === "number" ? b.confidence : 1,
+        cx: b.box.x + b.box.width / 2,
+        cy: b.box.y + b.box.height / 2,
+        h: b.box.height,
+      };
+    });
+  if (!items.length) return [];
+
+  items.sort(function (a, b) { return a.cy - b.cy; });
+  const gapThreshold = (median(items.map(function (i) { return i.h; })) || 20) * 0.45;
+
+  const lines = [[items[0]]];
+  for (let k = 1; k < items.length; k++) {
+    const prevCy = lines[lines.length - 1][lines[lines.length - 1].length - 1].cy;
+    if (items[k].cy - prevCy > gapThreshold) {
+      lines.push([items[k]]);
+    } else {
+      lines[lines.length - 1].push(items[k]);
+    }
+  }
+
+  return lines.map(function (group) {
+    group.sort(function (a, b) { return a.cx - b.cx; });
+    return {
+      text: group.map(function (i) { return i.text; }).join(" "),
+      confidence: Math.min.apply(null, group.map(function (i) { return i.confidence; })) * 100,
+    };
+  });
+}
+
+function extractBoxes(result) {
+  if (Array.isArray(result.results)) return result.results;
+  if (Array.isArray(result.lines)) return result.lines.flat ? result.lines.flat() : [].concat.apply([], result.lines);
+  return [];
+}
+
+async function recognizeWithPpu(canvas) {
+  const svc = await getPpuService();
+  const result = await svc.recognize(canvas, { flatten: true });
+  const grouped = groupBoxesIntoLines(extractBoxes(result));
+  return {
+    lines: grouped.map(function (g) { return g.text; }),
+    lineConfs: grouped.map(function (g) { return g.confidence; }),
+  };
+}
+
+/* ============================== OCR: Tesseract (Fallback) ============================== */
+
+async function recognizeWithTesseract(canvas) {
+  const worker = await Tesseract.createWorker("deu", 1, {
+    logger: function (m) {
+      if (m.status && typeof m.progress === "number") {
+        updateProcessingStatus(translateStatus(m.status), m.progress);
+      }
+    },
+  });
+  // PSM 6 (zusammenhängender Textblock), nicht PSM 4 (Textspalte): Bons enthalten
+  // Trennlinien vor der Summe, und PSM 4 behandelt alles danach als eigenen Block
+  // und verwirft es - dadurch fehlt am Ende ausgerechnet die Endsumme.
+  await worker.setParameters({ tessedit_pageseg_mode: "6" });
+  const result = await worker.recognize(canvas);
+  await worker.terminate();
+
+  const rawLines = (result.data.lines || []).map(function (l) { return l.text.replace(/\s+$/, "").trim(); });
+  const confs = (result.data.lines || []).map(function (l) { return l.confidence; });
+  const lines = [];
+  const lineConfs = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    if (rawLines[i]) { lines.push(rawLines[i]); lineConfs.push(confs[i]); }
+  }
+  return { lines: lines, lineConfs: lineConfs };
+}
+
+/* ============================== OCR: gemeinsamer Ablauf ============================== */
+
+async function runOCR() {
+  setScreen("processing");
+  updateProcessingStatus("Bon wird erkannt …", 0);
+  try {
+    const img = await loadImageElement(state.imageDataUrl);
+    const canvas = getRotatedCanvas(img, state.rotation);
+
+    let engine = "ppu-paddle-ocr";
+    let recognized;
+    try {
+      updateProcessingStatus("OCR-Modell wird geladen …", 0.15);
+      recognized = await recognizeWithPpu(canvas);
+      updateProcessingStatus("Text wird erkannt …", 0.85);
+    } catch (ppuErr) {
+      console.warn("ppu-paddle-ocr nicht verfügbar, weiche auf Tesseract aus:", ppuErr);
+      engine = "tesseract";
+      recognized = await recognizeWithTesseract(canvas);
+    }
+    const lines = recognized.lines, lineConfs = recognized.lineConfs;
+
+    state.rawText = lines.length ? lines.join("\n") : "";
+    state.ocrEngine = engine;
+    const parsed = parseReceiptText(lines, lineConfs);
+    state.storeName = parsed.storeName;
+    state.items = parsed.items;
+    state.detectedTotal = parsed.detectedTotal;
+    // Aufgedruckte Endsumme direkt in die Gegenprobe übernehmen - der Abgleich
+    // läuft dann sofort, ohne dass jemand die Summe abtippen muss.
+    if (parsed.detectedTotal !== null) {
+      state.receiptTotalInput = formatPlainNumber(parsed.detectedTotal);
+    }
+
+    renderReview();
+    setScreen("review");
+  } catch (err) {
+    console.error("OCR fehlgeschlagen:", err);
+    state.rawText = "";
+    state.items = [];
+    renderReview();
+    setScreen("review");
+    showToast("Erkennung fehlgeschlagen – bitte Positionen von Hand anlegen");
+  }
+}
+
+function translateStatus(status) {
+  const map = {
+    "loading tesseract core": "Modul wird geladen …",
+    "initializing tesseract": "Wird vorbereitet …",
+    "loading language traineddata": "Sprachmodell wird geladen …",
+    "initializing api": "Wird vorbereitet …",
+    "recognizing text": "Text wird erkannt …",
+  };
+  return map[status] || "Bon wird erkannt …";
+}
+
+function updateProcessingStatus(text, progress) {
+  const statusEl = document.getElementById("processing-status");
+  const fillEl = document.getElementById("processing-progress");
+  if (statusEl) statusEl.textContent = text;
+  if (fillEl) fillEl.style.width = Math.round((progress || 0) * 100) + "%";
+}
+
+/* ============================== Render: Review ============================== */
+
+function renderReview() {
+  const storeBanner = document.getElementById("review-store-banner");
+  storeBanner.innerHTML = state.storeName
+    ? '<div class="banner info">Laden erkannt: <strong>' + escapeHtml(state.storeName) + "</strong></div>"
+    : "";
+
+  const thumb = document.getElementById("review-thumb");
+  thumb.src = state.imageDataUrl || "";
+  thumb.style.transform = "rotate(" + state.rotation + "deg)";
+
+  const list = document.getElementById("review-items");
+  if (state.items.length === 0) {
+    list.innerHTML = '<div class="item-list-empty">Keine Positionen erkannt. Füge sie unten von Hand hinzu.</div>';
+  } else {
+    list.innerHTML = state.items.map(renderReviewRow).join("");
+  }
+
+  document.getElementById("raw-text-box").textContent = state.rawText || "(kein Rohtext)";
+  updateReviewTotalsBanner();
+}
+
+/**
+ * Summiert direkt aus den sichtbaren Eingabefeldern, nicht aus state.items -
+ * so aktualisiert sich die Anzeige bei jedem Tastenanschlag, ohne die Liste
+ * neu zu rendern (das würde den Cursor aus dem gerade bearbeiteten Feld werfen).
+ */
+function computeReviewSumFromDom() {
+  let sum = 0;
+  document.querySelectorAll("#review-items .item-price-input").forEach(function (input) {
+    sum += parseGermanPrice(input.value);
+  });
+  return sum;
+}
+
+/**
+ * Zeigt Bon-Summe gegen bisher erfasste Positionen, direkt auf dem
+ * Korrektur-Screen - nicht erst auf dem separaten Gegenprobe-Screen. Der
+ * Grund: von "Aufteilen" führt kein Weg zurück zu den Positionen, ein
+ * vergessener Artikel fällt dort also erst ganz am Ende auf. Hier sieht man
+ * es, bevor man weiterklickt.
+ */
+function updateReviewTotalsBanner() {
+  const body = document.getElementById("review-totals-body");
+  if (!body) return;
+  const sum = computeReviewSumFromDom();
+  const detected = state.detectedTotal;
+
+  if (detected === null) {
+    body.innerHTML =
+      '<div class="totals-row"><span>Zusammengerechnet</span><strong>' + formatEUR(sum) + "</strong></div>" +
+      '<div class="totals-row" style="color:var(--muted); font-size:0.82rem;"><span>Bon-Summe wurde nicht erkannt — auf der nächsten Seite selbst eintragen.</span></div>';
+    return;
+  }
+
+  const diff = Math.round((detected - sum) * 100) / 100;
+  let html =
+    '<div class="totals-row"><span>Bon gesamt</span><strong>' + formatEUR(detected) + "</strong></div>" +
+    '<div class="totals-row"><span>Zusammengerechnet</span><strong>' + formatEUR(sum) + "</strong></div>";
+  if (Math.abs(diff) < 0.005) {
+    html += '<div class="totals-row me"><span>Stimmt überein</span><strong>✓</strong></div>';
+  } else if (diff > 0) {
+    html += '<div class="totals-row warn"><span>Es fehlen noch</span><strong>' + formatEUR(diff) + "</strong></div>";
+  } else {
+    html += '<div class="totals-row warn"><span>Zu viel erfasst</span><strong>' + formatEUR(Math.abs(diff)) + "</strong></div>";
+  }
+  body.innerHTML = html;
+}
+
+function renderReviewRow(item) {
+  const lowConf = item.confidence < LOW_CONFIDENCE_THRESHOLD;
+  const classes = "item-row" + (lowConf ? " low-confidence" : "") + (item.isDeposit ? " is-deposit" : "");
+  const connector = item.isDeposit
+    ? '<span class="deposit-connector" title="Gehört zur Position darüber">↳</span>'
+    : "";
+  return (
+    '<div class="' + classes + '" data-id="' + item.id + '">' +
+      connector +
+      '<input type="text" class="item-name-input" value="' + escapeAttr(itemDisplayName(item)) + '">' +
+      '<input type="text" inputmode="decimal" class="price-input item-price-input" value="' + escapeAttr(formatPlainNumber(item.price)) + '">' +
+      '<button class="del-btn" type="button" aria-label="Löschen">×</button>' +
+    "</div>"
+  );
+}
+
+/* ============================== Render: Assign ============================== */
+
+function renderAssign() {
+  const list = document.getElementById("assign-items");
+  if (state.items.length === 0) {
+    list.innerHTML = '<div class="item-list-empty">Keine Positionen vorhanden.</div>';
+  } else {
+    list.innerHTML = state.items.map(renderAssignRow).join("");
+  }
+  renderTotalsCard();
+}
+
+function renderAssignRow(item) {
+  function chip(target, label) {
+    const active = item.assignment === target ? " active" : "";
+    return '<button class="assign-chip' + active + '" data-target="' + target + '" type="button">' + label + "</button>";
+  }
+  const rowClass = "assign-row" + (item.isDeposit ? " is-deposit" : "");
+  const connector = item.isDeposit
+    ? '<span class="deposit-connector" title="Gehört zur Position darüber">↳</span> '
+    : "";
+  return (
+    '<div class="' + rowClass + '" data-id="' + item.id + '">' +
+      '<div class="assign-item-head">' +
+        '<span class="assign-item-name">' + connector + escapeHtml(itemDisplayName(item)) + "</span>" +
+        '<span class="assign-item-price">' + formatEUR(item.price) + "</span>" +
+      "</div>" +
+      '<div class="assign-chips">' +
+        chip("me", "Ich") + chip("shared", "Geteilt") + chip("other", escapeHtml(state.secondPersonName || "Andere")) +
+      "</div>" +
+    "</div>"
+  );
+}
+
+/**
+ * Rechnet in ganzen Cent, nicht in Euro-Fließkommazahlen. Sonst entstehen bei
+ * "Geteilt" halbe Cent und die beiden gerundeten Anteile ergeben zusammen nicht
+ * mehr exakt den Bonbetrag - bei einer Geld-App inakzeptabel.
+ * Der bei ungeraden Beträgen übrige Cent geht an dich als Zahler.
+ */
+function computeSums() {
+  let mineCents = 0, otherCents = 0, sharedCents = 0, unassignedCents = 0, totalCents = 0;
+  state.items.forEach(function (item) {
+    const cents = Math.round(item.price * 100);
+    totalCents += cents;
+    if (item.assignment === "me") mineCents += cents;
+    else if (item.assignment === "other") otherCents += cents;
+    else if (item.assignment === "shared") sharedCents += cents;
+    else unassignedCents += cents;
+  });
+  const sharedOther = Math.trunc(sharedCents / 2);
+  const sharedMe = sharedCents - sharedOther;
+  return {
+    total: totalCents / 100,
+    meTotal: (mineCents + sharedMe) / 100,
+    otherTotal: (otherCents + sharedOther) / 100,
+    unassigned: unassignedCents / 100,
+  };
+}
+
+function renderTotalsCard() {
+  const sums = computeSums();
+  let html = "";
+  html += '<div class="totals-row me"><span>Dein Anteil</span><strong>' + formatEUR(sums.meTotal) + "</strong></div>";
+  html += '<div class="totals-row other"><span>' + escapeHtml(state.secondPersonName || "Andere Person") + "</span><strong>" + formatEUR(sums.otherTotal) + "</strong></div>";
+  if (sums.unassigned > 0.001) {
+    html += '<div class="totals-row warn"><span>Nicht zugeordnet</span><strong>' + formatEUR(sums.unassigned) + "</strong></div>";
+  }
+  const totalsBody = document.getElementById("assign-totals-body");
+  if (totalsBody) totalsBody.innerHTML = html;
+}
+
+/* ============================== Reconcile ============================== */
+
+function renderReconcile() {
+  document.getElementById("input-receipt-total").value = state.receiptTotalInput;
+  document.getElementById("reconcile-detected-banner").innerHTML =
+    state.detectedTotal !== null
+      ? '<div class="banner info">Summe <strong>' + formatEUR(state.detectedTotal) +
+        "</strong> wurde vom Bon gelesen und schon eingetragen. Falls sie nicht stimmt, einfach überschreiben.</div>"
+      : "";
+  updateDiffDisplay();
+}
+
+function updateDiffDisplay() {
+  const sums = computeSums();
+  const entered = parseGermanPrice(state.receiptTotalInput);
+  const valueEl = document.getElementById("diff-value");
+  const labelEl = document.getElementById("diff-label");
+  const addBtn = document.getElementById("btn-add-remainder");
+
+  if (!state.receiptTotalInput.trim()) {
+    valueEl.textContent = "—";
+    valueEl.className = "diff-value zero";
+    labelEl.textContent = "Noch keine Summe eingetragen.";
+    addBtn.classList.add("hidden");
+    return;
+  }
+
+  const diff = Math.round((entered - sums.total) * 100) / 100;
+  if (Math.abs(diff) < 0.005) {
+    valueEl.textContent = "Stimmt überein";
+    valueEl.className = "diff-value zero";
+    labelEl.textContent = "Deine erfassten Positionen ergeben genau " + formatEUR(sums.total) + ".";
+    addBtn.classList.add("hidden");
+  } else {
+    valueEl.textContent = (diff > 0 ? "+" : "") + formatEUR(diff);
+    valueEl.className = "diff-value nonzero";
+    labelEl.textContent = diff > 0
+      ? "Auf dem Bon fehlen dir " + formatEUR(diff) + " gegenüber deinen erfassten Positionen."
+      : "Deine erfassten Positionen liegen " + formatEUR(Math.abs(diff)) + " über der Bon-Summe.";
+    addBtn.classList.remove("hidden");
+  }
+}
+
+/* ============================== Summary ============================== */
+
+function renderSummary() {
+  const sums = computeSums();
+  const name = state.secondPersonName || "Die andere Person";
+
+  const unassignedBanner = document.getElementById("summary-unassigned-banner");
+  unassignedBanner.innerHTML = sums.unassigned > 0.001
+    ? '<div class="banner warn">' + formatEUR(sums.unassigned) + " sind noch nicht zugeordnet und fehlen in dieser Abrechnung. " +
+      '<button class="btn-ghost" id="btn-back-to-assign" type="button" style="padding:0;">Zurück zur Zuordnung</button></div>'
+    : "";
+
+  document.getElementById("summary-owed-amount").textContent = formatEUR(sums.otherTotal);
+  document.getElementById("summary-owed-label").textContent = name + " schuldet dir";
+  document.getElementById("summary-total").textContent = formatEUR(sums.total);
+  document.getElementById("summary-mine").textContent = formatEUR(sums.meTotal);
+  document.getElementById("summary-other-label").textContent = "Anteil " + name;
+  document.getElementById("summary-other").textContent = formatEUR(sums.otherTotal);
+
+  const dateStr = new Date().toLocaleDateString("de-DE");
+  const note = (state.storeName || "Einkauf") + " · " + dateStr;
+
+  document.getElementById("splitwise-instructions").innerHTML =
+    "<ol>" +
+      "<li>Neue Ausgabe in eurer Splitwise-Gruppe anlegen.</li>" +
+      "<li>Betrag: <strong>" + formatEUR(sums.total) + "</strong>, Beschreibung z. B. <strong>" + escapeHtml(note) + "</strong></li>" +
+      "<li>Bezahlt von: <strong>dir</strong></li>" +
+      "<li>Aufteilung auf „ungleich/exakte Beträge“ stellen</li>" +
+      "<li>Dir <strong>" + formatEUR(sums.meTotal) + "</strong> und " + escapeHtml(name) + " <strong>" + formatEUR(sums.otherTotal) + "</strong> eintragen</li>" +
+    "</ol>";
+}
+
+function buildItemListText() {
+  const dateStr = new Date().toLocaleDateString("de-DE");
+  const sums = computeSums();
+  const lines = [(state.storeName || "Einkauf") + " · " + dateStr, ""];
+  state.items.forEach(function (item) {
+    lines.push(itemDisplayName(item) + " — " + formatEUR(item.price));
+  });
+  lines.push("");
+  lines.push("Gesamt: " + formatEUR(sums.total));
+  return lines.join("\n");
+}
+
+/* ============================== Clipboard ============================== */
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      function () { showToast("Kopiert"); },
+      function () { legacyCopy(text); }
+    );
+  } else {
+    legacyCopy(text);
+  }
+}
+
+function legacyCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    document.execCommand("copy");
+    showToast("Kopiert");
+  } catch (e) {
+    showToast("Kopieren nicht möglich");
+  }
+  document.body.removeChild(ta);
+}
+
+/* ============================== Bottom bar per Screen ============================== */
+
+function renderBottomBar() {
+  const inner = document.getElementById("bottom-bar-inner");
+  const bar = document.getElementById("bottom-bar");
+  const map = {
+    start: null,
+    prepare: '<button class="btn btn-primary" id="btn-to-crop" type="button">Weiter ▶</button>',
+    crop: '<div class="btn-row">' +
+        '<button class="btn btn-secondary" id="btn-skip-crop" type="button">Ohne Zuschnitt</button>' +
+        '<button class="btn btn-primary" id="btn-confirm-crop" type="button">Bon ausschneiden ▶</button>' +
+      "</div>",
+    processing: null,
+    review: '<button class="btn btn-primary" id="btn-to-assign" type="button">Weiter zur Aufteilung</button>',
+    assign: '<button class="btn btn-primary" id="btn-to-reconcile" type="button">Weiter</button>',
+    reconcile: '<div class="btn-row">' +
+        '<button class="btn btn-secondary" id="btn-skip-reconcile" type="button">Überspringen</button>' +
+        '<button class="btn btn-primary" id="btn-to-summary" type="button">Weiter</button>' +
+      "</div>",
+    summary: null,
+  };
+  const html = map[state.screen];
+  if (!html) {
+    bar.classList.add("hidden");
+    inner.innerHTML = "";
+    return;
+  }
+  bar.classList.remove("hidden");
+  inner.innerHTML = html;
+  bindBottomBarEvents();
+}
+
+function bindBottomBarEvents() {
+  const toCropBtn = document.getElementById("btn-to-crop");
+  if (toCropBtn) toCropBtn.addEventListener("click", goToCropScreen);
+
+  const confirmCropBtn = document.getElementById("btn-confirm-crop");
+  if (confirmCropBtn) confirmCropBtn.addEventListener("click", function () {
+    if (cornerEditor) cornerEditor.confirm();
+  });
+
+  const skipCropBtn = document.getElementById("btn-skip-crop");
+  if (skipCropBtn) skipCropBtn.addEventListener("click", function () {
+    // Ohne Zuschnitt weiter: das bereits gedrehte Vollbild direkt in die OCR geben.
+    finishCrop(cropSourceCanvas);
+  });
+
+  const toAssignBtn = document.getElementById("btn-to-assign");
+  if (toAssignBtn) toAssignBtn.addEventListener("click", function () {
+    commitItemsFromDom();
+    renderAssign();
+    setScreen("assign");
+  });
+
+  const toReconcileBtn = document.getElementById("btn-to-reconcile");
+  if (toReconcileBtn) toReconcileBtn.addEventListener("click", function () {
+    renderReconcile();
+    setScreen("reconcile");
+  });
+
+  const skipReconcileBtn = document.getElementById("btn-skip-reconcile");
+  if (skipReconcileBtn) skipReconcileBtn.addEventListener("click", function () {
+    renderSummary();
+    setScreen("summary");
+  });
+
+  const toSummaryBtn = document.getElementById("btn-to-summary");
+  if (toSummaryBtn) toSummaryBtn.addEventListener("click", function () {
+    renderSummary();
+    setScreen("summary");
+  });
+}
+
+/* ============================== DOM -> State sync (Review) ============================== */
+
+function commitItemsFromDom() {
+  const rows = document.querySelectorAll("#review-items .item-row");
+  rows.forEach(function (row) {
+    const id = row.getAttribute("data-id");
+    const item = state.items.find(function (it) { return it.id === id; });
+    if (!item) return;
+    const nameInput = row.querySelector(".item-name-input");
+    const priceInput = row.querySelector(".item-price-input");
+    if (nameInput) item.name = nameInput.value.trim() || "Artikel";
+    if (priceInput) item.price = parseGermanPrice(priceInput.value);
+    item.qty = 1; // Menge steckt nach der Bearbeitung im Namen, verhindert Doppel-Multiplikation
+  });
+}
+
+/* ============================== Event Wiring ============================== */
+
+function escapeHtml(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function escapeAttr(str) {
+  return escapeHtml(str).replace(/"/g, "&quot;");
+}
+
+function init() {
+  document.getElementById("input-second-person").value = state.secondPersonName;
+  document.getElementById("input-second-person").addEventListener("change", function (e) {
+    state.secondPersonName = e.target.value.trim();
+    localStorage.setItem(STORAGE_KEY_NAME, state.secondPersonName);
+  });
+
+  document.getElementById("btn-take-photo").addEventListener("click", function () {
+    document.getElementById("file-camera").click();
+  });
+  document.getElementById("btn-pick-gallery").addEventListener("click", function () {
+    document.getElementById("file-gallery").click();
+  });
+  document.getElementById("file-camera").addEventListener("change", handleFileSelected);
+  document.getElementById("file-gallery").addEventListener("change", handleFileSelected);
+
+  document.getElementById("btn-rotate-prepare").addEventListener("click", function () {
+    state.rotation = (state.rotation + 90) % 360;
+    document.getElementById("prepare-img").style.transform = "rotate(" + state.rotation + "deg)";
+  });
+  document.getElementById("btn-retake").addEventListener("click", function () {
+    setScreen("start");
+  });
+
+  document.getElementById("btn-crop-redetect").addEventListener("click", function () {
+    document.getElementById("crop-hint").textContent = "Ecken werden automatisch erkannt …";
+    detectAndApplyCorners();
+  });
+  document.getElementById("btn-crop-reset").addEventListener("click", function () {
+    mountCornerEditor(defaultCorners());
+    document.getElementById("crop-hint").textContent = "Ecken zurückgesetzt — bei Bedarf ziehen.";
+  });
+
+  document.getElementById("btn-back-to-review").addEventListener("click", function () {
+    // Zuordnungen bleiben erhalten - renderReview() rührt state.items[].assignment nicht an,
+    // es kommen nur ggf. neu hinzugefügte/gelöschte Positionen dazu.
+    renderReview();
+    setScreen("review");
+  });
+  document.getElementById("btn-back-to-assign").addEventListener("click", function () {
+    renderAssign();
+    setScreen("assign");
+  });
+
+  document.getElementById("btn-rotate-review").addEventListener("click", function () {
+    state.rotation = (state.rotation + 90) % 360;
+    document.getElementById("review-thumb").style.transform = "rotate(" + state.rotation + "deg)";
+  });
+  document.getElementById("btn-reocr").addEventListener("click", function () {
+    commitItemsFromDom();
+    runOCR();
+  });
+
+  document.getElementById("btn-add-item").addEventListener("click", function () {
+    commitItemsFromDom();
+    state.items.push({
+      id: nextId(), name: "", price: 0, qty: 1,
+      isDeposit: false, depositFor: null, confidence: 100, assignment: null,
+    });
+    renderReview();
+    const inputs = document.querySelectorAll("#review-items .item-name-input");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  });
+
+  document.getElementById("review-items").addEventListener("click", function (e) {
+    if (e.target.classList.contains("del-btn")) {
+      commitItemsFromDom();
+      const row = e.target.closest(".item-row");
+      const id = row.getAttribute("data-id");
+      state.items = state.items.filter(function (it) { return it.id !== id; });
+      renderReview();
+    }
+  });
+  document.getElementById("review-items").addEventListener("input", function (e) {
+    if (e.target.classList.contains("item-price-input")) {
+      updateReviewTotalsBanner();
+    }
+  });
+
+  document.getElementById("btn-toggle-raw").addEventListener("click", function () {
+    document.getElementById("raw-text-box").classList.toggle("hidden");
+  });
+
+  document.getElementById("review-thumb").addEventListener("click", function () {
+    if (!state.imageDataUrl) return;
+    const zoomImg = document.getElementById("zoom-img");
+    zoomImg.src = state.imageDataUrl;
+    zoomImg.style.transform = "rotate(" + state.rotation + "deg)";
+    document.getElementById("modal-zoom").classList.remove("hidden");
+  });
+  document.getElementById("modal-zoom").addEventListener("click", function () {
+    document.getElementById("modal-zoom").classList.add("hidden");
+  });
+
+  document.getElementById("assign-items").addEventListener("click", function (e) {
+    const chip = e.target.closest(".assign-chip");
+    if (!chip) return;
+    const row = chip.closest(".assign-row");
+    const id = row.getAttribute("data-id");
+    const target = chip.getAttribute("data-target");
+    const item = state.items.find(function (it) { return it.id === id; });
+    if (!item) return;
+    item.assignment = item.assignment === target ? null : target;
+
+    // Pfandzeilen erben die Zuordnung der Position darüber
+    state.items.forEach(function (it) {
+      if (it.depositFor === item.id) it.assignment = item.assignment;
+    });
+
+    renderAssign();
+  });
+
+  document.getElementById("bulk-me").addEventListener("click", function () { setAllAssignments("me"); });
+  document.getElementById("bulk-shared").addEventListener("click", function () { setAllAssignments("shared"); });
+  document.getElementById("bulk-other").addEventListener("click", function () { setAllAssignments("other"); });
+  document.getElementById("bulk-reset").addEventListener("click", function () { setAllAssignments(null); });
+
+  document.getElementById("input-receipt-total").addEventListener("input", function (e) {
+    state.receiptTotalInput = e.target.value;
+    updateDiffDisplay();
+  });
+  document.getElementById("btn-add-remainder").addEventListener("click", function () {
+    const sums = computeSums();
+    const entered = parseGermanPrice(state.receiptTotalInput);
+    const diff = Math.round((entered - sums.total) * 100) / 100;
+    state.items.push({
+      id: nextId(), name: "Rest / Differenz", price: diff, qty: 1,
+      isDeposit: false, depositFor: null, confidence: 100, assignment: null,
+    });
+    showToast("Restbetrag hinzugefügt – bitte zuordnen");
+    renderAssign();
+    setScreen("assign");
+  });
+
+  document.getElementById("summary-unassigned-banner").addEventListener("click", function (e) {
+    if (e.target.id === "btn-back-to-assign") {
+      renderAssign();
+      setScreen("assign");
+    }
+  });
+
+  document.getElementById("copy-amount").addEventListener("click", function () {
+    copyText(formatPlainNumber(computeSums().otherTotal));
+  });
+  document.getElementById("copy-total").addEventListener("click", function () {
+    copyText(formatPlainNumber(computeSums().total));
+  });
+  document.getElementById("copy-note").addEventListener("click", function () {
+    const dateStr = new Date().toLocaleDateString("de-DE");
+    copyText((state.storeName || "Einkauf") + " · " + dateStr);
+  });
+  document.getElementById("copy-list").addEventListener("click", function () {
+    copyText(buildItemListText());
+  });
+
+  document.getElementById("btn-new-receipt").addEventListener("click", function () {
+    const keepName = state.secondPersonName;
+    state = initialState();
+    state.secondPersonName = keepName;
+    setScreen("start");
+  });
+
+  document.getElementById("btn-help").addEventListener("click", function () {
+    document.getElementById("modal-help").classList.remove("hidden");
+  });
+  document.getElementById("btn-close-help").addEventListener("click", function () {
+    document.getElementById("modal-help").classList.add("hidden");
+  });
+
+  setScreen("start");
+}
+
+function setAllAssignments(target) {
+  state.items.forEach(function (it) { it.assignment = target; });
+  renderAssign();
+}
+
+async function handleFileSelected(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const dataUrl = await loadImageFromFile(file);
+    state.imageDataUrl = dataUrl;
+    state.rotation = 0;
+    document.getElementById("prepare-img").src = dataUrl;
+    document.getElementById("prepare-img").style.transform = "rotate(0deg)";
+    setScreen("prepare");
+  } catch (err) {
+    console.error(err);
+    showToast("Foto konnte nicht geladen werden");
+  }
+  e.target.value = "";
+}
+
+document.addEventListener("DOMContentLoaded", init);
+
+/*
+ * Service Worker registrieren, damit die App nach dem ersten Einsatz auch
+ * ohne Internet startet und funktioniert. Läuft nur unter HTTPS oder
+ * localhost (Browser-Vorgabe) - unter file:// oder per Messenger direkt
+ * geöffnet schlägt die Registrierung ab und wird hier bewusst nur geloggt,
+ * nicht als Fehler behandelt. Die App funktioniert in dem Fall weiter normal,
+ * nur eben ohne die Offline-Fähigkeit.
+ */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("./sw.js").catch(function (err) {
+      console.warn("Kein Service Worker (normal unter file:// oder ohne HTTPS):", err);
+    });
+  });
+}
+</script>
+</body>
+</html>

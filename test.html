@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bon-Split – Tests</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 1.5rem;
+         background: #F4F6F4; color: #1B211D; line-height: 1.5; }
+  h1 { margin: 0 0 0.3rem; }
+  .sub { color: #57625B; margin-bottom: 1.5rem; }
+  #summary { padding: 1rem 1.2rem; border-radius: 10px; font-weight: 700; font-size: 1.1rem; margin-bottom: 1.2rem; }
+  #summary.pass { background: #DEEEEA; color: #17554B; }
+  #summary.fail { background: #F3E0DA; color: #A8452F; }
+  .group { background: #fff; border: 1px solid #D7DEDA; border-radius: 10px; margin-bottom: 1rem; overflow: hidden; }
+  .group > h2 { font-size: 0.95rem; margin: 0; padding: 0.7rem 1rem; background: #EDF1EE; border-bottom: 1px solid #D7DEDA; }
+  .case { display: flex; gap: 0.6rem; padding: 0.45rem 1rem; border-bottom: 1px solid #EDF1EE; font-size: 0.9rem; }
+  .case:last-child { border-bottom: none; }
+  .case .mark { font-weight: 700; flex-shrink: 0; width: 1.2rem; }
+  .case.ok .mark { color: #1F6F63; }
+  .case.no { background: #FCF3F0; }
+  .case.no .mark { color: #A8452F; }
+  .case .detail { color: #57625B; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+  iframe { display: none; }
+</style>
+</head>
+<body>
+<h1>Bon-Split – Tests</h1>
+<div class="sub">Prüft den Bon-Parser gegen zwei echte EDEKA-Bons und eine Reihe von Randfällen.</div>
+<div id="summary">Läuft …</div>
+<div id="results"></div>
+<iframe id="app" src="index.html"></iframe>
+
+<script>
+"use strict";
+
+const groups = [];
+let currentGroup = null;
+let passed = 0, failed = 0;
+
+function group(title) {
+  currentGroup = { title: title, cases: [] };
+  groups.push(currentGroup);
+}
+
+function check(label, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) passed++; else failed++;
+  currentGroup.cases.push({
+    label: label,
+    ok: ok,
+    detail: ok ? "" : "erwartet " + JSON.stringify(expected) + ", war " + JSON.stringify(actual),
+  });
+}
+
+function render() {
+  const summary = document.getElementById("summary");
+  summary.className = failed === 0 ? "pass" : "fail";
+  summary.textContent = failed === 0
+    ? "Alle " + passed + " Prüfungen bestanden"
+    : failed + " von " + (passed + failed) + " Prüfungen fehlgeschlagen";
+
+  document.getElementById("results").innerHTML = groups.map(function (g) {
+    return '<div class="group"><h2>' + g.title + "</h2>" +
+      g.cases.map(function (c) {
+        return '<div class="case ' + (c.ok ? "ok" : "no") + '">' +
+          '<span class="mark">' + (c.ok ? "✓" : "✕") + "</span>" +
+          "<span>" + c.label + (c.detail ? ' <span class="detail">' + c.detail + "</span>" : "") + "</span>" +
+        "</div>";
+      }).join("") + "</div>";
+  }).join("");
+}
+
+function linesFromText(text) {
+  return text.split("\n").map(function (s) { return s.replace(/\s+$/, ""); })
+             .filter(function (s) { return s.trim().length > 0; });
+}
+
+document.getElementById("app").addEventListener("load", async function () {
+  const app = document.getElementById("app").contentWindow;
+  const parse = app.parseReceiptText;
+
+  function summarize(lines) {
+    const parsed = parse(lines, lines.map(function () { return 95; }));
+    return {
+      store: parsed.storeName,
+      total: parsed.detectedTotal,
+      count: parsed.items.length,
+      sum: Math.round(parsed.items.reduce(function (a, i) { return a + i.price; }, 0) * 100) / 100,
+      qtySum: parsed.items.reduce(function (a, i) { return a + i.qty; }, 0),
+      depositsAllLinked: parsed.items.filter(function (i) { return i.isDeposit; })
+                                     .every(function (i) { return Boolean(i.depositFor); }),
+      depositCount: parsed.items.filter(function (i) { return i.isDeposit; }).length,
+      names: parsed.items.map(function (i) { return (i.qty > 1 ? i.qty + "x " : "") + i.name; }),
+    };
+  }
+
+  // ---------------------------------------------------------------- Bon 1
+  const text1 = await fetch("fixtures/edeka-1.txt").then(function (r) { return r.text(); });
+  const bon1 = summarize(linesFromText(text1));
+  group("Echter Bon 1 – EDEKA, 42 Posten, 83,57 €");
+  check("Laden erkannt", bon1.store, "EDEKA");
+  check("Endsumme vom Bon gelesen", bon1.total, 83.57);
+  check("Positionssumme trifft die Bon-Summe auf den Cent", bon1.sum, 83.57);
+  check("Mengensumme entspricht \"Posten: 42\"", bon1.qtySum, 42);
+  check("Alle 6 Pfandzeilen erkannt", bon1.depositCount, 6);
+  check("Jede Pfandzeile hängt an der Position darüber", bon1.depositsAllLinked, true);
+  check("Gewichtszeile an Position angehängt", bon1.names.indexOf("BANANEN G+G (0,250 kg)") !== -1, true);
+  check("Keine Summen-/Meta-Zeile als Artikel", bon1.names.filter(function (n) {
+    return /summe|posten|mwst|^eur$|karte/i.test(n); }), []);
+  check("Keine Mengenangabe im Artikelnamen hängengeblieben", bon1.names.filter(function (n) {
+    return /€\s*x|\sx\s+\d+\s*$/i.test(n); }), []);
+
+  // ---------------------------------------------------------------- Bon 2
+  const text2 = await fetch("fixtures/edeka-2.txt").then(function (r) { return r.text(); });
+  const bon2 = summarize(linesFromText(text2));
+  group("Echter Bon 2 – EDEKA mit Rabatt, 45 Posten, 88,09 €");
+  check("Laden erkannt", bon2.store, "EDEKA");
+  check("Rabattierte Endsumme gelesen, nicht die Zwischensumme", bon2.total, 88.09);
+  check("Mengensumme entspricht \"Posten: 45\"", bon2.qtySum, 45);
+  check("Alle 4 Pfandzeilen erkannt und verknüpft", [bon2.depositCount, bon2.depositsAllLinked], [4, true]);
+  check("Keine Summen-/Meta-Zeile als Artikel", bon2.names.filter(function (n) {
+    return /summe|posten|mwst|^eur$|karte/i.test(n); }), []);
+
+  // ---------------------------------------------------------------- Formate
+  group("Andere Bon-Formate und Randfälle");
+
+  const rewe = summarize([
+    "REWE Markt GmbH",
+    "Vollmilch 3,5%            2,97 B",
+    "   3 x         0,99",
+    "Butter                    2,19 B",
+    "SUMME EUR                 5,16",
+  ]);
+  check("REWE: Mengenzeile unter dem Artikel wird zur Menge, kein eigener Posten",
+        rewe.names, ["3x Vollmilch 3,5%", "Butter"]);
+  check("REWE: Summe stimmt", rewe.sum, 5.16);
+
+  const leergut = summarize([
+    "EDEKA",
+    "Wasser                    0,99 A",
+    "Pfand                     0,25*A",
+    "Leergut                  -3,00 A",
+    "SUMME                    -1,76",
+  ]);
+  check("Leergut-Rückgabe bleibt negativ", leergut.sum, -1.76);
+  check("Negative Endsumme mit richtigem Vorzeichen", leergut.total, -1.76);
+
+  const rabatt = summarize([
+    "LIDL",
+    "Kaffee                    4,99 A",
+    "Rabatt                   -1,00 A",
+    "SUMME                     3,99",
+  ]);
+  check("Rabattzeile vor der Summe wird als Abzug übernommen", rabatt.sum, 3.99);
+
+  check("Bon ohne Summenzeile: keine Summe erfunden",
+        summarize(["Brot   2,49 A", "Käse   3,19 A"]).total, null);
+  check("Unbrauchbarer OCR-Text erzeugt keine Artikel",
+        summarize(["~~~~", "|||", "   ", "??"]).count, 0);
+
+  group("Preisformate einer Zeile");
+  check("Pfand-Sternchen: 0,25*B", summarize(["Pfand 0,25*B"]).sum, 0.25);
+  check("Zweibuchstabiges MwSt-Kürzel: 2,49 AW", summarize(["Frosta Pizza 2,49 AW"]).sum, 2.49);
+  check("Menge inline: 3,69 € x 2", summarize(["Bio E.Mango  3,69 € x  2  7,38 A"]).names, ["2x Bio E.Mango"]);
+  check("OCR-Punkt hinter der Menge: x 2.", summarize(["G&G Mozzarell 0,85 € x 2.  1,70 A"]).names, ["2x G&G Mozzarell"]);
+  check("Mengenpräfix: 3x Joghurt", summarize(["3x Joghurt 2,97 B"]).names, ["3x Joghurt"]);
+  check("Nachgestelltes Minus: 1,00-", summarize(["Rabatt 1,00- A"]).sum, -1);
+
+  // ---------------------------------------------------------------- Pfand-Fehlerkorrektur
+  group("Pfand: OCR-Fehler auffangen und Beträge validieren");
+  const pfand = parse(["Monster Energy0,51 1,49 B", "Pf and 0,25*B"], [95, 95]);
+  check("\"Pf and\" (OCR-Leerzeichen mitten im Wort) wird als Pfand erkannt", pfand.items[1].isDeposit, true);
+  check("Anzeigename wird zu \"Pfand\" bereinigt, nicht \"Pf and\" belassen", pfand.items[1].name, "Pfand");
+  check("Bereinigte Pfandzeile bleibt mit der Position darüber verknüpft", !!pfand.items[1].depositFor, true);
+  check("P f a n d (mehrfach getrennt) wird trotzdem erkannt",
+        parse(["P f a n d 0,25 B"], [95]).items[0].isDeposit, true);
+  check("\"Pfand DPG\" bleibt als DPG-Variante erkennbar",
+        parse(["Pfand DPG 0,25 B"], [95]).items[0].name, "Pfand DPG");
+  check("\"Pf and DPG\" wird zu \"Pfand DPG\" bereinigt",
+        parse(["Pf and DPG 0,25 B"], [95]).items[0].name, "Pfand DPG");
+  check("Leergut-Rückgabe bleibt \"Leergut\", kein Pfand-Wort im Text nötig",
+        parse(["Leergut -3,00 A"], [95]).items[0].name, "Leergut");
+  check("OCR-Ziffernfehler 0,23 € wird auf bekannten Wert 0,25 € korrigiert",
+        parse(["Pfand 0,23 B"], [95]).items[0].price, 0.25);
+  check("OCR-Ziffernfehler 0,14 € wird auf bekannten Wert 0,15 € korrigiert",
+        parse(["Pfand 0,14 B"], [95]).items[0].price, 0.15);
+  check("OCR-Ziffernfehler 0,09 € wird auf bekannten Wert 0,08 € korrigiert",
+        parse(["Pfand 0,09 B"], [95]).items[0].price, 0.08);
+  check("Weit von jedem bekannten Pfandbetrag entfernter Wert bleibt unangetastet",
+        parse(["Pfand 0,60 B"], [95]).items[0].price, 0.6);
+  check("Bereits exakter bekannter Betrag (1,50 €, Kasten-Pfand) bleibt exakt",
+        parse(["Pfand 1,50 B"], [95]).items[0].price, 1.5);
+  const pfandQty = parse(["Pfand 0,23 € x 2 0,46*A"], [95]);
+  check("Mengen-Pfandzeile: Menge korrekt erkannt", pfandQty.items[0].qty, 2);
+  check("Mengen-Pfandzeile: pro Stück auf 0,25 € korrigiert, Summe dann 0,50 €",
+        pfandQty.items[0].price, 0.5);
+  check("Leergut-Sammelrückgabe (-0,74 €) wird NICHT auf einen Einzelwert gesnappt",
+        parse(["Leergut -0,74 A"], [95]).items[0].price, -0.74);
+
+  // ---------------------------------------------------------------- Cent-Genauigkeit
+  group("Cent-genaue Aufteilung");
+  function splitOf(prices, assignments) {
+    app.state.items = prices.map(function (p, i) {
+      return { id: "t" + i, name: "x", price: p, qty: 1, isDeposit: false,
+               depositFor: null, confidence: 100, assignment: assignments[i] };
+    });
+    return app.computeSums();
+  }
+  let s = splitOf([0.25, 0.01, 1.11], ["shared", "shared", "shared"]);
+  check("Ungerade Cent-Beträge: Anteile ergeben exakt die Summe",
+        Math.round((s.meTotal + s.otherTotal) * 100) / 100, s.total);
+  check("Kein Fließkomma-Staub in den Anteilen", [s.meTotal, s.otherTotal], [0.69, 0.68]);
+
+  const p1 = parse(linesFromText(text1), linesFromText(text1).map(function () { return 95; }));
+  app.state.items = p1.items;
+  app.state.items.forEach(function (it, i) { it.assignment = ["me", "shared", "other"][i % 3]; });
+  s = app.computeSums();
+  check("Voller Bon gemischt zugeordnet: Anteile plus Rest ergeben die Summe",
+        Math.round((s.meTotal + s.otherTotal + s.unassigned) * 100) / 100, Math.round(s.total * 100) / 100);
+  check("Auch die angezeigten, gerundeten Beträge gehen exakt auf",
+        Math.round((app.parseGermanPrice(app.formatPlainNumber(s.meTotal)) +
+                    app.parseGermanPrice(app.formatPlainNumber(s.otherTotal))) * 100) / 100,
+        Math.round(s.total * 100) / 100);
+
+  render();
+});
+</script>
+</body>
+</html>
