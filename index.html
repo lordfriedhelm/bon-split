@@ -216,6 +216,18 @@
     background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 0.2rem;
   }
   .deposit-connector { color: var(--muted); font-weight: 700; text-align: center; align-self: center; }
+  .name-hint {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    font-size: 0.78rem; color: var(--accent-strong); background: var(--accent-soft);
+    border-radius: 8px; padding: 0.4rem 0.6rem; margin-top: 0.4rem;
+  }
+  .name-hint strong { font-weight: 700; }
+  .name-hint .hint-apply {
+    font-size: 0.75rem; padding: 0.2rem 0.55rem; white-space: nowrap; flex-shrink: 0;
+    background: var(--surface); border: 1px solid var(--accent); border-radius: 999px;
+    color: var(--accent-strong); font-weight: 600; cursor: pointer;
+  }
   .low-conf-tag {
     display: inline-block; font-size: 0.7rem; font-weight: 700; color: var(--warn);
     background: #fff; border: 1px solid var(--warn); border-radius: 999px; padding: 0.05rem 0.4rem; margin-left: 0.4rem;
@@ -547,6 +559,81 @@ const LOW_CONFIDENCE_THRESHOLD = 80; // Konfidenz 0-100, gilt für beide Engines
    bringt für Bontext nichts (gemessen: identisches Ergebnis bei 1500x2000 wie bei
    3000x4000, nur langsamer) und bleibt so unter jedem Canvas-Flächenlimit. */
 const OCR_TARGET_LONG_EDGE = 1600;
+
+/**
+ * Kassenbons kürzen Artikelnamen oft brutal ab (Platz auf dem Bondrucker,
+ * Zeichenlimit der Kasse) - "Bio Min.Rispentom." statt "Bio Mini-Rispentomaten".
+ * Diese Liste deckt die häufigsten Abkürzungen ab, die auf deutschen
+ * Kassenbons immer wieder auftauchen. Kein Anspruch auf Vollständigkeit oder
+ * Perfektion - deshalb wird ein Treffer nur als anklickbarer VORSCHLAG
+ * angezeigt, nie automatisch übernommen. Manche Abkürzungen sind mehrdeutig
+ * (z. B. "Trinkm." kann "Trinkmilch" heißen, bei manchen Marken aber auch
+ * "Trinkmahlzeit") - im Zweifel lieber prüfen, statt blind übernehmen.
+ */
+const ABBREVIATION_DICTIONARY = {
+  "min.": "Mini",
+  "rispentom.": "Rispentomaten",
+  "tom.": "Tomaten",
+  "zw.": "Zwiebel",
+  "zwieb.": "Zwiebeln",
+  "kn.": "Knoblauch",
+  "gurk.": "Gurke",
+  "salatg.": "Salatgurke",
+  "bratk.": "Bratkartoffeln",
+  "kart.": "Kartoffeln",
+  "frischk.": "Frischkäse",
+  "frischkä.": "Frischkäse",
+  "erdb.": "Erdbeeren",
+  "him.": "Himbeeren",
+  "heidelb.": "Heidelbeeren",
+  "möhr.": "Möhren",
+  "mohr.": "Möhren",
+  "brok.": "Brokkoli",
+  "hackfl.": "Hackfleisch",
+  "vollk.": "Vollkorn",
+  "mehrk.": "Mehrkorn",
+  "toastbr.": "Toastbrot",
+  "schnittk.": "Schnittkäse",
+  "butterm.": "Buttermilch",
+  "kondensm.": "Kondensmilch",
+  "sahnej.": "Sahnejoghurt",
+  "sahnejog.": "Sahnejoghurt",
+  "zit.": "Zitrone",
+  "zitr.": "Zitrone",
+  "saf.": "Saft",
+  "apf.": "Apfel",
+  "app.": "Apfel",
+  "ger.": "geröstet",
+  "gek.": "gekocht",
+  "geh.": "gehackt",
+  "tk.": "Tiefkühl",
+  "veg.": "vegetarisch",
+  "nat.": "Natur",
+  "past.": "Pastete",
+  "spk.": "Speisequark",
+  "b.o.": "Bake-Off",
+};
+
+/**
+ * Trennt zusammengeklebte Abkürzungen ("Min.Rispentom." -> "Min. Rispentom.")
+ * und ersetzt bekannte Kürzel. Liefert null, wenn nichts Bekanntes gefunden
+ * wurde - dann gibt es auch keinen Vorschlag zu sehen.
+ */
+function suggestExpandedName(rawName) {
+  if (!rawName) return null;
+  const spaced = rawName.replace(/\.(?=[A-Za-zÄÖÜäöü])/g, ". ");
+  const tokens = spaced.split(/\s+/).filter(Boolean);
+  let changed = false;
+  const expanded = tokens.map(function (token) {
+    const key = token.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(ABBREVIATION_DICTIONARY, key)) {
+      changed = true;
+      return ABBREVIATION_DICTIONARY[key];
+    }
+    return token;
+  });
+  return changed ? expanded.join(" ") : null;
+}
 
 const CHAINS = [
   { match: "REWE", label: "REWE" },
@@ -1286,12 +1373,19 @@ function renderReviewRow(item) {
   const connector = item.isDeposit
     ? '<span class="deposit-connector" title="Gehört zur Position darüber">↳</span>'
     : "";
+  const suggestion = suggestExpandedName(item.name);
+  const hint = suggestion
+    ? '<div class="name-hint">💡 Meinst du <strong>' + escapeHtml(suggestion) + '</strong>?' +
+        '<button class="hint-apply" type="button" data-suggestion="' + escapeAttr(suggestion) + '">Übernehmen</button>' +
+      "</div>"
+    : "";
   return (
     '<div class="' + classes + '" data-id="' + item.id + '">' +
       connector +
       '<input type="text" class="item-name-input" value="' + escapeAttr(itemDisplayName(item)) + '">' +
       '<input type="text" inputmode="decimal" class="price-input item-price-input" value="' + escapeAttr(formatPlainNumber(item.price)) + '">' +
       '<button class="del-btn" type="button" aria-label="Löschen">×</button>' +
+      hint +
     "</div>"
   );
 }
@@ -1654,6 +1748,14 @@ function init() {
       const row = e.target.closest(".item-row");
       const id = row.getAttribute("data-id");
       state.items = state.items.filter(function (it) { return it.id !== id; });
+      renderReview();
+    }
+    if (e.target.classList.contains("hint-apply")) {
+      commitItemsFromDom(); // andere gerade bearbeitete Felder nicht verlieren
+      const row = e.target.closest(".item-row");
+      const id = row.getAttribute("data-id");
+      const item = state.items.find(function (it) { return it.id === id; });
+      if (item) item.name = e.target.getAttribute("data-suggestion");
       renderReview();
     }
   });
